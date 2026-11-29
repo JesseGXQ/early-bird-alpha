@@ -20,12 +20,12 @@ class StaticMeta:
         交易所代码。
     name: str
         品种中文简称。
-    position_date_type: Literal['distinguish_today_yesterday', 'undistinguished']
-        持仓日期类型——是否区分今仓和昨仓。
-    max_margin_side_algorithm: bool
-        是否使用大额单边保证金算法。
-    combination_type: int
-        组合类型。
+    position_date_type: Literal['distinguish_today_yesterday', 'undistinguished'] | None
+        持仓日期类型——是否区分今仓和昨仓；None 表示尚未取得可核验值。
+    max_margin_side_algorithm: bool | None
+        是否使用大额单边保证金算法；None 表示未知，与 False 不同。
+    combination_type: int | None
+        组合类型；None 表示尚未取得可核验值。
     list_date: datetime.date
         品种上市日期。
     delist_date: datetime.date | None
@@ -41,11 +41,11 @@ class StaticMeta:
     product: str
     exchange: str
     name: str
-    position_date_type: Literal['distinguish_today_yesterday', 'undistinguished']
+    position_date_type: Literal['distinguish_today_yesterday', 'undistinguished'] | None
     # TODO [业务逻辑完善]
     # 以下两个字段目前过粗，真实的业务逻辑更复杂，日后有需要要完善。
-    max_margin_side_algorithm: bool
-    combination_type: int
+    max_margin_side_algorithm: bool | None
+    combination_type: int | None
     list_date: date
     delist_date: date | None
 

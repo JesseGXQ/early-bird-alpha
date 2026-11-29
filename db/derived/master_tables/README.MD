@@ -1,19 +1,18 @@
 ﻿# 换月总表 (Master Tables)
 
 本目录用于存放各期货品种的换月总表（master_table）文件。
-最新换月总表和换月日历生成时间为 2026-10-07 07:55:38。
+最新换月总表和换月日历生成时间为 2026-11-29 16:47:23。
 
 ## 换月价差与复权口径
 
 `Price_Gap` 采用成对价格口径：优先使用旧主力最后一个交易日的新、旧主力
 **收盘价**；任意一方收盘价缺失时，双方统一 fall back to 当日**结算价**。若结算价对
 仍不完整，直接报错，不把未知价差当作 0。`Price_Gap_Basis` 在实际换月边界
-记录 `close` 或 `settle_fallback`。ResearchFeed 以此构造 close-preferred,
-settlement-fallback backward additive adjustment。
+记录 `close` 或 `settle_fallback`。
 
 ## 执行结果
 
-成功生成 94 个品种：
+成功生成 96 个品种：
 
 - `A`
 - `AD`
@@ -55,6 +54,7 @@ settlement-fallback backward additive adjustment。
 - `LC`
 - `LG`
 - `LH`
+- `LI`
 - `LR`
 - `LU`
 - `M`
@@ -91,6 +91,7 @@ settlement-fallback backward additive adjustment。
 - `SI`
 - `SM`
 - `SN`
+- `SO`
 - `SP`
 - `SR`
 - `SS`
@@ -121,17 +122,17 @@ settlement-fallback backward additive adjustment。
 ### L_F
 
 ```text
-【DailySnapshotLoader】未找到 L_F 的日频快照数据文件，请检查路径：db\market\daily_snapshots\bar_1d\bar_1d_tushare\cleaned\DCE_L_F.parquet
+【DailySnapshotLoader】db\market\daily_snapshots\bar_1d\bar_1d_tushare\cleaned 的 DCE 月度分区中未找到品种 L_F。
 ```
 
 ### PP_F
 
 ```text
-【DailySnapshotLoader】未找到 PP_F 的日频快照数据文件，请检查路径：db\market\daily_snapshots\bar_1d\bar_1d_tushare\cleaned\DCE_PP_F.parquet
+【DailySnapshotLoader】db\market\daily_snapshots\bar_1d\bar_1d_tushare\cleaned 的 DCE 月度分区中未找到品种 PP_F。
 ```
 
 ### V_F
 
 ```text
-【DailySnapshotLoader】未找到 V_F 的日频快照数据文件，请检查路径：db\market\daily_snapshots\bar_1d\bar_1d_tushare\cleaned\DCE_V_F.parquet
+【DailySnapshotLoader】db\market\daily_snapshots\bar_1d\bar_1d_tushare\cleaned 的 DCE 月度分区中未找到品种 V_F。
 ```

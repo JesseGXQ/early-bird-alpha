@@ -1,0 +1,40 @@
+# -------------------- 品种静态属性 --------------------
+product: SO
+exchange: CZCE
+name: 葵花籽油
+# 未取得可核验的柜台字段，保留未知值，不能以其他品种的配置代填。
+position_date_type: null
+max_margin_side_algorithm: null
+combination_type: null
+list_date: 2026-11-12
+
+# -------------------- 最小变动价位规则 --------------------
+price_tick_history:
+- effective_date: '2026-11-12'
+  price_tick: 1.0
+
+# -------------------- 交易时段历史 --------------------
+sessions_history:
+- effective_date: '2026-11-12'
+  morning_sessions:
+  - - '09:00'
+    - '10:15'
+  - - '10:30'
+    - '11:30'
+  afternoon_sessions:
+  - - '13:30'
+    - '15:00'
+  night_sessions: []
+# 11月12日晚首次夜盘归属11月13日交易日。
+- effective_date: '2026-11-13'
+  morning_sessions:
+  - - '09:00'
+    - '10:15'
+  - - '10:30'
+    - '11:30'
+  afternoon_sessions:
+  - - '13:30'
+    - '15:00'
+  night_sessions:
+  - - '21:00'
+    - '23:00'

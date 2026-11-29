@@ -91,9 +91,9 @@ def test_static_meta_reads_all_products(meta_manager):
         assert meta.product == product.upper()
         assert isinstance(meta.exchange, str) and meta.exchange
         assert isinstance(meta.name, str) and meta.name
-        assert meta.position_date_type in ('distinguish_today_yesterday', 'undistinguished')
-        assert isinstance(meta.max_margin_side_algorithm, bool)
-        assert isinstance(meta.combination_type, int)
+        assert meta.position_date_type in (None, 'distinguish_today_yesterday', 'undistinguished')
+        assert meta.max_margin_side_algorithm is None or isinstance(meta.max_margin_side_algorithm, bool)
+        assert meta.combination_type is None or isinstance(meta.combination_type, int)
         assert isinstance(meta.list_date, datetime.date)
         assert meta.delist_date is None or isinstance(meta.delist_date, datetime.date)
 
@@ -109,3 +109,60 @@ def test_get_product_universe_dict_uses_static_meta(meta_manager):
     assert products['WS']['name'] == '郑麦(旧)'
     assert products['WS']['exchange'] == 'CZCE'
     assert set(products['RB']) == {'exchange', 'name'}
+
+@pytest.mark.parametrize(
+    'product, exchange, name, list_date, price_tick',
+    [
+        ('SO', 'CZCE', '葵花籽油', datetime.date(2026, 11, 12), 1.0),
+        ('LI', 'GFEX', '氢氧化锂', datetime.date(2026, 11, 26), 20.0),
+    ],
+)
+def test_new_products_preserve_unknown_static_fields(
+    meta_manager, product, exchange, name, list_date, price_tick
+):
+    """新品种保留未知柜台字段，已核验的品种信息和交易规则仍可正常查询。"""
+    meta = meta_manager.get_static_meta(product)
+    assert meta.exchange == exchange
+    assert meta.name == name
+    assert meta.list_date == list_date
+    assert meta.delist_date is None
+    assert meta.position_date_type is None
+    assert meta.max_margin_side_algorithm is None
+    assert meta.combination_type is None
+    assert meta_manager.get_product_universe('dict')[product] == {
+        'exchange': exchange, 'name': name,
+    }
+    assert meta_manager.get_price_tick(product, list_date).price_tick == price_tick
+    sessions = meta_manager.get_base_sessions(product, list_date)
+    assert sessions.morning_sessions == [['09:00', '10:15'], ['10:30', '11:30']]
+    assert sessions.afternoon_sessions == [['13:30', '15:00']]
+    assert sessions.night_sessions == []
+    with pytest.raises(ValueError):
+        meta_manager.get_price_tick(product, list_date - datetime.timedelta(days=1))
+    with pytest.raises(ValueError):
+        meta_manager.get_base_sessions(product, list_date - datetime.timedelta(days=1))
+
+
+def test_so_first_night_belongs_to_next_trading_day(meta_manager):
+    """11月12日首次夜盘归属11月13日，上市首日不能凭空增加前置夜盘。"""
+    assert meta_manager.get_base_sessions('SO', datetime.date(2026, 11, 12)).night_sessions == []
+    assert meta_manager.get_base_sessions('SO', datetime.date(2026, 11, 13)).night_sessions == [
+        ['21:00', '23:00']
+    ]
+
+
+@pytest.mark.parametrize(
+    'product, position_date_type, margin_algorithm',
+    [
+        ('RB', 'distinguish_today_yesterday', True),
+        ('PS', 'undistinguished', False),
+    ],
+)
+def test_known_static_values_remain_distinct_from_unknown(
+    meta_manager, product, position_date_type, margin_algorithm
+):
+    """兼容缺失值后，已有的真、假和零值仍按原含义读取。"""
+    meta = meta_manager.get_static_meta(product)
+    assert meta.position_date_type == position_date_type
+    assert meta.max_margin_side_algorithm is margin_algorithm
+    assert meta.combination_type == 0

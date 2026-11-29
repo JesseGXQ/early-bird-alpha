@@ -1,4 +1,4 @@
-# ==========================================
+﻿# ==========================================
 # 数据库
 # ==========================================
 db/market/daily_snapshots/bar_1d/bar_1d_tushare/raw/
@@ -6,6 +6,7 @@ db/market/daily_snapshots/upper_lower_price_limits/
 db/rules_ingestion/data/
 db/fundamental_ingestion/data/
 db/**/*.parquet.tmp
+db/**/*.json.tmp
 db/**/*.xlsx
 db/**/*.db
 db/**/*.sqlite

@@ -1,4 +1,4 @@
-# AGENTS.md
+﻿# AGENTS.md
 
 个人量化研究平台，主期货。分层管道：`data` → `factors` → `strategy` → `portfolio` → `backtester` → `executor` → `account` → `analytics`。代码注释、docstring、提交信息均用中文。
 
@@ -43,6 +43,8 @@
 
 - 三层规则数据库在 `db/rules/`（YAML，已入库 git）：`product_meta`(tier1)、`instrument_registry`(tier2)、`instrument_daily_status`(tier3)，另有 `exchange_holiday`、`product_classification`。
 - 行情数据 `db/market/daily_snapshots/...`、派生 `db/derived/master_tables/`、日历 `db/calendar/trading_calendars/`。
+- 日频快照已按 `cleaned/{EXCHANGE}_{YYYYMM}.parquet` 分区；品种所属交易所统一通过 `ProductMetaManager` 查询。读取统一走 `DailySnapshotLoader`，保留 `load(product, columns=None)` 接口。
+- 一键更新：`python scripts/update_daily_snapshots.py`（Conda base）或 `scripts/update_daily_snapshots.ps1`；默认仅增量追加，历史修订需显式指定 `--start-date` / `--end-date`。原始响应、迁移备份、恢复状态和逐次报告均在忽略的 `raw/` 中。旧的 `clean_fut_daily_snapshots.py` 已停用。交接说明见 `docs/Development Notes/20261129 日频快照月度分区重构交接.md`。
 - `db/rules_ingestion/` 是"外部数据源 → 规则库"的入库工作区。
 
 ## 注意事项

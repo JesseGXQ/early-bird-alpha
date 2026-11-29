@@ -104,8 +104,14 @@ class ProductMetaManager:
             exchange=str(raw['exchange']).upper(),
             name=str(raw['name']),
             position_date_type=raw['position_date_type'],
-            max_margin_side_algorithm=bool(raw['max_margin_side_algorithm']),
-            combination_type=int(raw['combination_type']),
+            # 未知柜台字段保留 None，避免将未知值误转为 False 或对 None 执行 int()。
+            max_margin_side_algorithm=(
+                bool(raw['max_margin_side_algorithm'])
+                if raw['max_margin_side_algorithm'] is not None else None
+            ),
+            combination_type=(
+                int(raw['combination_type']) if raw['combination_type'] is not None else None
+            ),
             list_date=date.fromisoformat(str(raw['list_date'])),
             # 只有因品种更换代码而退市的品种才写入 delist_date（取最后一个合约的最后交易日）；
             # 仍在市的品种 YAML 里没有这个键，此处统一归一为 None。
@@ -198,6 +204,8 @@ class ProductMetaManager:
     def get_product_universe(self, return_type: Literal['dict', 'list'] = 'list') -> list[str] | dict[str, dict[str, str]]:
         """
         获取全市场期货品种列表。
+
+        全部品种的信息来源是 `product_meta_dir` 中的所有 `*.yaml` 文件。
 
         Parameters
         ----------
