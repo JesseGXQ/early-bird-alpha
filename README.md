@@ -316,7 +316,7 @@ python -m pytest
 ### 多因子策略
 
 #### 教学范本
-- [从单因子到两因子（动量+展期）的研究范本](research/notebooks/202611/single-to-two-factor_research_standard.ipynb)。**By Codex**，用于学习研究流程和规范。
+- [从单因子到两因子（动量+展期）的研究范本（带阅读笔记）](research/notebooks/202611/single-to-two-factor_research_standard.ipynb)。**By Codex**，用于学习研究流程和规范。
 
 ## 许可证
 
