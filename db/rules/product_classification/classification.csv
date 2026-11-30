@@ -40,6 +40,7 @@ L_F,DCE,聚乙烯月均价,energy_chemical,chemicals,olefin,olefin_chain;methano
 LC,GFEX,碳酸锂,nonferrous_metal,newenergy_metals,lithium,battery_chain
 LG,DCE,原木,agricultural,forest,wood,wood_paper_chain
 LH,DCE,生猪,agricultural,livestock,hog,livestock_chain
+LI,GFEX,氢氧化锂,nonferrous_metal,newenergy_metals,lithium,battery_chain
 LR,CZCE,晚稻,agricultural,grains,rice,grain_chain
 LU,INE,低硫燃料油,energy_chemical,energy,crude_refining,energy_refining_chain
 M,DCE,豆粕,agricultural,oilseeds_oils,soybean_meal,soybean_chain;feed_chain
@@ -77,6 +78,7 @@ SH,CZCE,烧碱,energy_chemical,chemicals,inorganic_chemical,chlor_alkali_chain
 SI,GFEX,工业硅,nonferrous_metal,newenergy_metals,silicon,solar_chain;aluminum_chain
 SM,CZCE,锰硅,ferrous_metal,ferroalloy,manganese_ferroalloy,iron_steel_chain
 SN,SHFE,沪锡,nonferrous_metal,base_metals,nickel_tin,battery_chain
+SO,CZCE,葵花籽油,agricultural,oilseeds_oils,sunflower,sunflower_oil_chain
 SP,SHFE,纸浆,agricultural,forest,wood,wood_paper_chain
 SR,CZCE,白糖,agricultural,softs,sugar,sugar_chain
 SS,SHFE,不锈钢,ferrous_metal,steel_products,stainless,iron_steel_chain
