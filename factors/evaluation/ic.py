@@ -330,7 +330,7 @@ def ic_details(
         mode: Literal['cross_sectional', 'time_series'],
         label_horizon: int,
         min_observations: int,
-        annualization_factor: int,
+        annualization_factor: int = 252,
         adjust_method: Literal[
             'triangle_ACF', 'se_HAC'] | None = None,
         nan_policy: Literal['strict', 'drop'] = 'drop',

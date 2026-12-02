@@ -64,7 +64,7 @@ object.__setattr__(base_signal, 'warnings', {})
 
 base_rebalance_config = RebalanceConfig(interval=5, anchor=None)
 base_constraint_config = ConstraintConfig()
-base_cost_config = CostConfig(rate=3e-5)
+base_cost_config = CostConfig(rate=3e-4)
 
 # profile = mark_rank_ls
 mrls_base_spec = DiagnosticPortfolioSpec(

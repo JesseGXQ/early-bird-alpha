@@ -195,7 +195,7 @@ def run_quickstart(
         harvest_profile=market_rank_ls,
         rebalance=RebalanceConfig(interval=REBALANCE_INTERVAL, anchor=None),
         constraint=ConstraintConfig(),
-        cost=CostConfig(rate=3e-5),
+        cost=CostConfig(rate=3e-4),
         min_cross_section_size=5,
         missing_return_policy='default_to_zero_and_warning',
     )
