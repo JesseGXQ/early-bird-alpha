@@ -50,6 +50,8 @@ SUMMARY_COLUMNS = [
 def _spec(interval: int = 3) -> DiagnosticPortfolioSpec:
     return DiagnosticPortfolioSpec(
         name='robustness_test',
+        start=None,
+        end=None,
         harvest_profile=market_rank_ls,
         rebalance=RebalanceConfig(interval=interval),
         constraint=ConstraintConfig(),
@@ -190,7 +192,7 @@ def test_generate_anchor_offsets_rejects_invalid_n_anchors(
 
 
 def test_generate_anchor_offsets_rejects_short_timeline() -> None:
-    with pytest.raises(ValueError, match='时间轴太短'):
+    with pytest.raises(ValueError, match='timeline 长度'):
         _generate_anchor_offsets(
             pd.DatetimeIndex(['2024-01-01']), interval=3, n_anchors=2)
 
@@ -205,7 +207,7 @@ def test_summarize_anchor_runs_basic() -> None:
     summary = _summarize_anchor_runs(runs, 'proxy_net_sharpe')
 
     assert summary.index.tolist() == [5]
-    assert summary.index.name == 'h'
+    assert summary.index.name == 'interval'
     assert summary.columns.tolist() == SUMMARY_COLUMNS
     assert summary.loc[5, 'count'] == 5
     assert summary.loc[5, 'mean'] == pytest.approx(3.0)
@@ -262,7 +264,7 @@ def test_summarize_anchor_runs_empty() -> None:
 
     assert summary.empty
     assert summary.columns.tolist() == SUMMARY_COLUMNS
-    assert summary.index.name == 'h'
+    assert summary.index.name == 'interval'
     assert summary.attrs['summary_indicator'] == 'proxy_net_sharpe'
 
 
@@ -454,7 +456,7 @@ def test_examine_empty_intervals(
     assert runs == {}
     assert summary.empty
     assert summary.columns.tolist() == SUMMARY_COLUMNS
-    assert summary.index.name == 'h'
+    assert summary.index.name == 'interval'
 
 
 def test_examine_rejects_unknown_indicator(

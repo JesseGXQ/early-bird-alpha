@@ -23,6 +23,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
+import datetime
 from numbers import Integral
 from typing import Any, Literal, get_args
 import numpy.typing as npt
@@ -33,7 +34,7 @@ from matplotlib.axes import Axes
 
 from factors.diagnostic_portfolio.experiment import (
     DiagnosticPortfolioExperimentRunner,
-    build_global_timeline,
+    _build_timeline,
 )
 from factors.diagnostic_portfolio.models import (
     DiagnosticPortfolioResult,
@@ -177,7 +178,7 @@ def run_anchor_robustness(
     """
     _validate_evaluation_sample(evaluation_sample)
 
-    timeline = _resolve_timeline(dataset)
+    timeline = _resolve_timeline(dataset, spec.start, spec.end)
     interval = spec.rebalance.interval
     offsets = _generate_anchor_offsets(timeline, interval, n_anchors)
 
@@ -376,13 +377,17 @@ def _validate_positive_int(value: Any, field_name: str) -> None:
         raise ValueError(f'{field_name} 必须是正整数，收到 {value!r}。')
 
 
-def _resolve_timeline(dataset: ResearchDataset) -> pd.DatetimeIndex:
-    """取得与 Runner 一致的全局交易日时间轴。"""
+def _resolve_timeline(
+        dataset: ResearchDataset, 
+        start: datetime.date | pd.Timestamp | None,
+        end: datetime.date | pd.Timestamp | None,
+) -> pd.DatetimeIndex:
+    """取得与 Runner 一致的实验时间轴。"""
     panel = dataset.main_panel
     if panel is None or panel.empty:
         raise ValueError('dataset.main_panel 为空，无法生成 anchor phase。')
 
-    timeline = build_global_timeline(panel)
+    _, timeline = _build_timeline(panel, start=start, end=end)
     if not isinstance(timeline, pd.DatetimeIndex):
         timeline = pd.DatetimeIndex(timeline)
         assert isinstance(timeline, pd.DatetimeIndex)

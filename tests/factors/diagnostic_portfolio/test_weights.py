@@ -43,7 +43,7 @@ from factors.profiles import (
 # ============================================================
 def _rank_spec(*, max_product_weight=None, min_cs=2) -> DiagnosticPortfolioSpec:
     return DiagnosticPortfolioSpec(
-        name='rank', harvest_profile=market_rank_ls,
+        name='rank', start=None, end=None, harvest_profile=market_rank_ls,
         rebalance=RebalanceConfig(interval=1),
         constraint=ConstraintConfig(max_product_weight=max_product_weight),
         cost=CostConfig(rate=0.0),
@@ -55,7 +55,8 @@ def _rank_spec(*, max_product_weight=None, min_cs=2) -> DiagnosticPortfolioSpec:
 def _gross_one_spec(*, max_product_weight=None,
                     clip=1.0) -> DiagnosticPortfolioSpec:
     return DiagnosticPortfolioSpec(
-        name='gross_one', harvest_profile=ts_inv_vol_gross_one,
+        name='gross_one', start=None, end=None,
+        harvest_profile=ts_inv_vol_gross_one,
         rebalance=RebalanceConfig(interval=1),
         constraint=ConstraintConfig(max_product_weight=max_product_weight),
         cost=CostConfig(rate=0.0),
@@ -69,7 +70,8 @@ def _target_vol_spec(*, max_gross=10.0, max_scaler=5.0,
                      max_product_weight=None,
                      clip=1.0) -> DiagnosticPortfolioSpec:
     return DiagnosticPortfolioSpec(
-        name='target_vol', harvest_profile=ts_inv_vol_target_vol,
+        name='target_vol', start=None, end=None,
+        harvest_profile=ts_inv_vol_target_vol,
         rebalance=RebalanceConfig(interval=1),
         constraint=ConstraintConfig(
             max_gross=max_gross, max_volatility_scaler=max_scaler,
@@ -586,3 +588,32 @@ def test_ts_scale_to_gross_one_zero_denominator() -> None:
     products = ['A', 'B']
     machine = TSInverseVolatilityWeightMachine(_gross_one_spec(), products)
     _same(machine._scale_to_gross_one(np.zeros(2)), np.zeros(2))
+
+
+# ============================================================
+# walk-forward 支持：initial_weights 与 warm
+# ============================================================
+def test_rank_initial_weights_reindexed_to_products() -> None:
+    products = ['A', 'B', 'C']
+    machine = MarketRankLSWeightStateMachine(
+        _rank_spec(), products,
+        initial_weights=pd.Series({'A': 0.2, 'C': -0.2, 'X': 1.0}))
+
+    current = machine.update(
+        False, _eligible(products), np.array([1.0, 2.0, 3.0]),
+        _ret(products))
+
+    # 缺失品种补 0，额外品种被丢弃。
+    _same(current.weights, [0.2, 0.0, -0.2])
+
+
+def test_ts_warm_appends_return_history() -> None:
+    products = ['A', 'B']
+    machine = TSInverseVolatilityWeightMachine(_gross_one_spec(), products)
+    ret = np.array([0.01, -0.01])
+
+    machine.warm(ret, _RET_TS)
+
+    assert len(machine._risk_manager._ret_rows) == 1
+    np.testing.assert_allclose(machine._risk_manager._ret_rows[0], ret)
+    assert machine._risk_manager._timestamps == [_RET_TS]

@@ -40,6 +40,8 @@ def _market_spec(*, sector_col: str | None = None) \
         -> DiagnosticPortfolioSpec:
     return DiagnosticPortfolioSpec(
         name='market_test',
+        start=None,
+        end=None,
         harvest_profile=market_rank_ls,
         rebalance=RebalanceConfig(interval=1),
         constraint=ConstraintConfig(),
@@ -53,6 +55,8 @@ def _market_spec(*, sector_col: str | None = None) \
 def _gross_one_spec() -> DiagnosticPortfolioSpec:
     return DiagnosticPortfolioSpec(
         name='gross_one_test',
+        start=None,
+        end=None,
         harvest_profile=ts_inv_vol_gross_one,
         rebalance=RebalanceConfig(interval=1),
         constraint=ConstraintConfig(),
@@ -69,6 +73,8 @@ def _gross_one_spec() -> DiagnosticPortfolioSpec:
 def _target_vol_spec() -> DiagnosticPortfolioSpec:
     return DiagnosticPortfolioSpec(
         name='target_vol_test',
+        start=None,
+        end=None,
         harvest_profile=ts_inv_vol_target_vol,
         rebalance=RebalanceConfig(interval=1),
         constraint=ConstraintConfig(

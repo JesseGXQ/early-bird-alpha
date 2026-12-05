@@ -17,7 +17,7 @@ def inspect_signal_quality(
     Returns
     ------
     pd.DataFrame
-        各品种的信号质量。Index[product], columns: n_valid, n_misisng, n_total,
+        各品种的信号质量。Index[product], columns: n_valid, n_missing, n_total,
         start_date, end_date,
         first_valid, last_valid, mean, p1, p5, p25, p50, p75, p95, p99, 
         min, max
@@ -36,7 +36,7 @@ def inspect_signal_quality(
                 'p1': v.quantile(0.01),
                 'p5': v.quantile(0.05),
                 'p25': v.quantile(0.25),
-                'p50': v.quantile(),
+                'p50': v.quantile(0.5),
                 'p75': v.quantile(0.75),
                 'p99': v.quantile(0.99),
                 'min': v.min(),

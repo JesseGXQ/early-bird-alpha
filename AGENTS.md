@@ -11,6 +11,14 @@
 ## 测试
 
 - pytest，**必须从仓库根目录运行**：`python -m pytest`。包以顶层目录名导入（`from account.account import Account`），且 `tests/data/conftest.py` 的 fixture 与 `data/config.py` 的默认路径都是相对根目录的 `./db/...`。
+- 人工运行 pytest 使用默认临时目录，不在 `pytest.ini` 中固定 `--basetemp`。
+- **Codex 执行 pytest 时必须显式指定每次运行唯一的 `--basetemp`**，使用系统临时目录下的 `early-bird-alpha-codex-<GUID>`，禁止与人工测试共用 `.pytest-basetemp` 或 pytest 默认临时目录。沙箱中的 `getpass.getuser()` 可能仍返回 Jesse，不得仅凭该用户名区分身份。PowerShell 示例（仍须在仓库根目录、Conda base 环境执行）：
+
+  ```powershell
+  $pytestTemp = Join-Path $env:TEMP ('early-bird-alpha-codex-' + [guid]::NewGuid().ToString('N'))
+  & 'C:\Users\Jesse\AppData\Local\anaconda3\python.exe' -m pytest --basetemp="$pytestTemp"
+  ```
+
 - 单测：`python -m pytest tests/data/rules/test_trading_rule_service.py -q`（VS Code launch.json 已配好当前文件调试）。
 - 测试目录镜像包结构（`tests/<package>/`）。`tests/data/conftest.py` 提供 session 级 fixture，直接指向真实 `db/` 数据（非 mock）。
 - 部分 data 测试依赖 gitignored 的真实数据文件（`db/**/*.parquet` 及 `D:\量化策略\CTA策略\RAW_DATA\TICK|1min`），数据缺失时可能失败——先确认数据存在再判断是代码 bug 还是缺数据。

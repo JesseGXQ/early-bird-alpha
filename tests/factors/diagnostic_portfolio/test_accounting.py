@@ -584,13 +584,13 @@ def test_performance_no_nonzero_gross_exposure_yields_empty_effective_rows() \
 # ============================================================
 def test_build_weights_series_multiindex() -> None:
     """权重矩阵一次性展开成 MultiIndex[timestamp, product] 权重。"""
-    from factors.diagnostic_portfolio.experiment import build_weights_series
+    from factors.diagnostic_portfolio.experiment import _build_weights_series
 
     stamps = pd.DatetimeIndex(['2024-01-01', '2024-01-02'])
     products = pd.Index(['A', 'B'], name='product')
     matrix = np.array([[0.5, -0.5], [0.2, -0.2]])
 
-    weights = build_weights_series(matrix, stamps, products)
+    weights = _build_weights_series(matrix, stamps, products)
 
     assert tuple(weights.index.names) == ('timestamp', 'product')
     assert weights.index.is_unique
@@ -600,7 +600,7 @@ def test_build_weights_series_multiindex() -> None:
 
 def test_build_weights_series_matches_row_wise_concat() -> None:
     """与逐期构造 MultiIndex 再 concat 的结果逐值相同。"""
-    from factors.diagnostic_portfolio.experiment import build_weights_series
+    from factors.diagnostic_portfolio.experiment import _build_weights_series
 
     stamps = pd.DatetimeIndex(['2024-01-01', '2024-01-02', '2024-01-03'])
     products = pd.Index(['A', 'B', 'C'], name='product')
@@ -608,7 +608,7 @@ def test_build_weights_series_matches_row_wise_concat() -> None:
                        [0.2, -0.2, 0.0],
                        [0.1, -0.1, 0.0]])
 
-    got = build_weights_series(matrix, stamps, products)
+    got = _build_weights_series(matrix, stamps, products)
     expected = pd.concat(
         [pd.Series(row, index=products) for row in matrix],
         keys=stamps, axis=0

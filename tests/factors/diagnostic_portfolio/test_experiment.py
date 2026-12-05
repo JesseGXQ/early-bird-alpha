@@ -2,7 +2,8 @@
 
 覆盖开发方案 §9、§10、§15、§16、§20、§23、§24.2、§24.5、§24.10、§24.11：
 
-    - align_inputs / build_global_timeline / build_rebalance_schedule
+    - _align_inputs / build_global_timeline / _build_rebalance_schedule /
+      _build_timeline（含 start/end 与暖机期）
     - 三种配方的端到端运行
     - market_rank_ls 黄金路径（手工复算权重、换手、成本、收益、净值、暴露、归因）
     - ts_inv_vol_gross_one 黄金路径（§20.1 逆波动率权重）
@@ -16,15 +17,20 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from factors.diagnostic_portfolio.experiment import (
     DiagnosticPortfolioExperimentRunner,
-    align_inputs,
+    _align_inputs,
+    _align_weight_return_cost,
+    _build_timeline,
+    _warmup_periods,
     build_global_timeline,
-    build_rebalance_schedule,
+    _build_rebalance_schedule,
 )
 from factors.diagnostic_portfolio.models import (
     ConstraintConfig,
@@ -48,7 +54,7 @@ INDEX_NAMES = ('timestamp', 'product')
 def _rank_spec(*, interval=2, max_product_weight=None,
                cost=0.0003) -> DiagnosticPortfolioSpec:
     return DiagnosticPortfolioSpec(
-        name='rank', harvest_profile=market_rank_ls,
+        name='rank', start=None, end=None, harvest_profile=market_rank_ls,
         rebalance=RebalanceConfig(interval=interval),
         constraint=ConstraintConfig(max_product_weight=max_product_weight),
         cost=CostConfig(rate=cost),
@@ -61,7 +67,8 @@ def _gross_one_spec(*, interval=1, volatility_lookback=2,
                     volatility_min_periods=2, clip=1.0,
                     cost=0.0003) -> DiagnosticPortfolioSpec:
     return DiagnosticPortfolioSpec(
-        name='gross_one', harvest_profile=ts_inv_vol_gross_one,
+        name='gross_one', start=None, end=None,
+        harvest_profile=ts_inv_vol_gross_one,
         rebalance=RebalanceConfig(interval=interval),
         constraint=ConstraintConfig(),
         cost=CostConfig(rate=cost),
@@ -78,7 +85,8 @@ def _target_vol_spec(*, anchor, interval=100, max_scaler=1.0,
                      covariance_lookback=4, covariance_min_periods=4,
                      volatility_lookback=3, clip=1.0) -> DiagnosticPortfolioSpec:
     return DiagnosticPortfolioSpec(
-        name='target_vol', harvest_profile=ts_inv_vol_target_vol,
+        name='target_vol', start=None, end=None,
+        harvest_profile=ts_inv_vol_target_vol,
         rebalance=RebalanceConfig(interval=interval, anchor=anchor),
         constraint=ConstraintConfig(
             max_gross=max_gross, max_volatility_scaler=max_scaler),
@@ -93,6 +101,24 @@ def _target_vol_spec(*, anchor, interval=100, max_scaler=1.0,
     )
 
 
+def test_warmup_periods_per_profile() -> None:
+    assert _warmup_periods(_rank_spec()) == 0
+    assert _warmup_periods(_gross_one_spec(volatility_lookback=3)) == 3
+
+    # target_vol 取单品种波动率与协方差两个回看窗口的较大者。
+    target_vol_cov_longer = _target_vol_spec(
+        anchor=pd.Timestamp('2024-01-01'),
+        covariance_lookback=4, covariance_min_periods=3,
+        volatility_lookback=3)
+    assert _warmup_periods(target_vol_cov_longer) == 4
+
+    target_vol_vol_longer = _target_vol_spec(
+        anchor=pd.Timestamp('2024-01-01'),
+        covariance_lookback=3, covariance_min_periods=3,
+        volatility_lookback=5)
+    assert _warmup_periods(target_vol_vol_longer) == 5
+
+
 # ============================================================
 # align_inputs / timeline / schedule
 # ============================================================
@@ -105,7 +131,7 @@ def test_align_inputs_full_panel(index_factory, dataset_factory,
     idx = index_factory(timestamps, sorted(products))
     signal = signal_factory(pd.Series([1.0, -1.0], index=idx[:2]))
 
-    panel = align_inputs(signal, ds)
+    panel = _align_inputs(signal, ds)
 
     assert list(panel.columns) == ['true_return', 'eligible', 'signal']
     assert tuple(panel.index.names) == INDEX_NAMES
@@ -125,7 +151,7 @@ def test_align_inputs_rejects_signal_outside_panel(
     signal = signal_factory(pd.Series([1.0, 2.0], index=extra))
 
     with pytest.raises(ValueError, match='不在主面板索引中'):
-        align_inputs(signal, ds)
+        _align_inputs(signal, ds)
 
 
 def test_align_inputs_requires_eligible_index_equal(
@@ -147,7 +173,7 @@ def test_align_inputs_requires_eligible_index_equal(
     signal = signal_factory(pd.Series([1.0, 2.0], index=subset))
 
     with pytest.raises(AssertionError):
-        align_inputs(signal, bad_ds)
+        _align_inputs(signal, bad_ds)
 
 
 def test_build_global_timeline_sorted_unique() -> None:
@@ -163,18 +189,67 @@ def test_build_global_timeline_sorted_unique() -> None:
         pd.to_datetime(['2024-01-01', '2024-01-02']))
 
 
+def test_build_timeline_start_end_and_warmup() -> None:
+    timestamps = pd.date_range('2024-01-01', periods=6, freq='D')
+    panel = pd.DataFrame(
+        {'true_return': 0.0},
+        index=pd.MultiIndex.from_product(
+            [timestamps, ['A', 'B']], names=INDEX_NAMES))
+
+    warmup, experiment = _build_timeline(
+        panel, start=pd.Timestamp('2024-01-03'),
+        end=pd.Timestamp('2024-01-05'), warmup_periods=2)
+    assert list(warmup) == list(timestamps[:2])
+    assert list(experiment) == list(timestamps[2:5])
+
+    # 默认使用面板完整时间轴，且没有可回看的暖机期。
+    warmup, experiment = _build_timeline(
+        panel, start=None, end=None, warmup_periods=2)
+    assert len(warmup) == 0
+    assert list(experiment) == list(timestamps)
+
+    # start 不在时间轴上时，使用其后首个时间戳；暖机期仍截止到它之前。
+    warmup, experiment = _build_timeline(
+        panel, start=pd.Timestamp('2024-01-02 12:00'), end=None,
+        warmup_periods=1)
+    assert list(warmup) == list(timestamps[1:2])
+    assert list(experiment) == list(timestamps[2:])
+
+    # start/end 恰好落在首尾时，实验期包含两端。
+    warmup, experiment = _build_timeline(
+        panel, start=timestamps[0], end=timestamps[-1], warmup_periods=2)
+    assert len(warmup) == 0
+    assert list(experiment) == list(timestamps)
+
+    with pytest.raises(ValueError, match='早于主面板最早时间'):
+        _build_timeline(
+            panel, start=pd.Timestamp('2023-12-01'), end=None)
+    with pytest.raises(ValueError, match='晚于主面板最晚时间'):
+        _build_timeline(
+            panel, start=None, end=pd.Timestamp('2024-02-01'))
+    with pytest.raises(ValueError, match='晚于主面板最晚时间'):
+        _build_timeline(
+            panel, start=pd.Timestamp('2024-02-01'), end=None)
+    with pytest.raises(ValueError, match='早于主面板最早时间'):
+        _build_timeline(
+            panel, start=None, end=pd.Timestamp('2023-12-01'))
+    with pytest.raises(ValueError, match='晚于实验结束时间'):
+        _build_timeline(
+            panel, start=timestamps[-1], end=timestamps[0])
+
+
 def test_build_rebalance_schedule_interval_and_anchor() -> None:
     schedule = pd.date_range('2024-01-01', periods=5, freq='D')
 
-    flags = build_rebalance_schedule(schedule, RebalanceConfig(interval=2))
+    flags = _build_rebalance_schedule(schedule, RebalanceConfig(interval=2))
     assert flags.tolist() == [True, False, True, False, False]
 
-    flags = build_rebalance_schedule(
+    flags = _build_rebalance_schedule(
         schedule, RebalanceConfig(interval=2, anchor=pd.Timestamp('2024-01-02')))
     assert flags.tolist() == [False, True, False, True, False]
 
     # anchor 落在两个时间戳之间 -> 使用其后首个时间戳（bfill）。
-    flags = build_rebalance_schedule(
+    flags = _build_rebalance_schedule(
         schedule,
         RebalanceConfig(interval=2, anchor=pd.Timestamp('2024-01-02 12:00')))
     assert flags.tolist() == [False, False, True, False, False]
@@ -183,10 +258,10 @@ def test_build_rebalance_schedule_interval_and_anchor() -> None:
 def test_build_rebalance_schedule_anchor_too_late() -> None:
     schedule = pd.date_range('2024-01-01', periods=5, freq='D')
     with pytest.raises(ValueError, match='太晚'):
-        build_rebalance_schedule(
+        _build_rebalance_schedule(
             schedule, RebalanceConfig(interval=2, anchor=pd.Timestamp('2024-01-05')))
     with pytest.raises(ValueError, match='最后一个时间戳'):
-        build_rebalance_schedule(
+        _build_rebalance_schedule(
             schedule, RebalanceConfig(interval=2, anchor=pd.Timestamp('2024-02-01')))
 
 
@@ -310,7 +385,8 @@ def test_rank_end_to_end_sector_attribution(dataset_factory, signal_factory) -> 
     values = signal.values.copy()
     signal = signal_factory(values, name='rank_signal')
     spec = DiagnosticPortfolioSpec(
-        name='rank_sector', harvest_profile=market_rank_ls,
+        name='rank_sector', start=None, end=None,
+        harvest_profile=market_rank_ls,
         rebalance=RebalanceConfig(interval=2),
         constraint=ConstraintConfig(), cost=CostConfig(rate=0.0),
         realized_volatility_lookback=2, min_cross_section_size=2,
@@ -369,6 +445,29 @@ def test_ts_gross_one_end_to_end_golden_path(dataset_factory, signal_factory) ->
     assert returns['cost'].iloc[1] == pytest.approx(0.0003)
 
 
+def test_warmup_feeds_risk_manager_before_first_decision(
+        dataset_factory, signal_factory) -> None:
+    """start 晚于面板首日时，暖机期收益必须喂给风险模型。
+
+    若没有暖机，t1 只有一期收益，波动率不足，首期权重会退化为 0；
+    有暖机时 t0 已进入历史，t1 可复现 §20.1 的 [1/3, -2/3]。
+    """
+    ds, signal, timestamps, products = _build_ts_golden_scenario(
+        dataset_factory, signal_factory)
+    spec = replace(
+        _gross_one_spec(interval=1), start=timestamps[1], end=timestamps[2])
+
+    weight_result = DiagnosticPortfolioExperimentRunner(
+        signal, ds, spec).run_weight()
+
+    assert list(weight_result.warmup_timeline) == [timestamps[0]]
+    assert list(weight_result.experiment_timeline) == list(timestamps[1:])
+    pd.testing.assert_series_equal(
+        weight_result.target_weights.xs(timestamps[1], level='timestamp'),
+        pd.Series([1 / 3, -2 / 3], index=products),
+        check_names=False, atol=1e-12)
+
+
 # ============================================================
 # ts_inv_vol_target_vol 端到端
 # ============================================================
@@ -424,18 +523,16 @@ def test_ts_target_vol_end_to_end(dataset_factory, signal_factory) -> None:
 def test_align_weight_to_global_next_return(dataset_factory, signal_factory) -> None:
     ds, signal, timestamps, products = _build_rank_scenario(
         dataset_factory, signal_factory)
-    runner = DiagnosticPortfolioExperimentRunner(signal, ds, _rank_spec())
-    panel = align_inputs(signal, ds)
+    panel = _align_inputs(signal, ds)
 
     weights = pd.Series(
-        [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8],
+        np.arange(1.0, 13.0) / 10.0,
         index=pd.MultiIndex.from_product(
-            [timestamps[:2], products], names=INDEX_NAMES)).rename('weight')
-    cost = pd.Series([0.01, 0.02], index=timestamps[:2])
+            [timestamps[:3], products], names=INDEX_NAMES)).rename('weight')
+    cost = pd.Series([0.01, 0.02, 0.03], index=timestamps[:3])
 
-    timeline = build_global_timeline(panel=panel)
     aligned, weights_shifted, costs_shifted = \
-        runner._align_weight_return_cost(weights, panel, cost, timeline)
+        _align_weight_return_cost(weights, panel, cost)
 
     # 首个时间戳被剔除；实现时点 t 使用决策时点 t-1 的权重与成本。
     assert timestamps[0] not in aligned.index.get_level_values('timestamp')
@@ -449,6 +546,7 @@ def test_align_weight_to_global_next_return(dataset_factory, signal_factory) -> 
         check_names=False)
     assert costs_shifted.loc[timestamps[1]] == pytest.approx(0.01)
     assert costs_shifted.loc[timestamps[2]] == pytest.approx(0.02)
+    assert 'signal' not in aligned.columns
 
 
 def test_no_terminal_liquidation_cost(dataset_factory, signal_factory) -> None:
@@ -463,6 +561,51 @@ def test_no_terminal_liquidation_cost(dataset_factory, signal_factory) -> None:
     # 最后一期实现时点的成本来自 t_{N-2} 决策，而非虚构平仓。
     assert result.portfolio_returns['cost'].iloc[-1] == pytest.approx(
         result.decision_cost.iloc[-1])
+
+
+def test_run_respects_start_end_window(dataset_factory, signal_factory) -> None:
+    ds, signal, timestamps, products = _build_rank_scenario(
+        dataset_factory, signal_factory)
+    spec = replace(
+        _rank_spec(interval=2), start=timestamps[1], end=timestamps[3])
+
+    result = DiagnosticPortfolioExperimentRunner(signal, ds, spec).run()
+
+    # 最后一期仅作为收益实现的占位，不进入目标权重与决策成本。
+    assert result.target_weights.index.get_level_values(
+        'timestamp').unique().tolist() == timestamps[1:3].tolist()
+    assert result.decision_cost.index.tolist() == timestamps[1:3].tolist()
+    assert result.portfolio_returns.index.tolist() == timestamps[2:4].tolist()
+    assert result.metadata['date_range_meta']\
+        .loc['experiment_timeline_first'] == timestamps[1]
+    assert result.metadata['date_range_meta']\
+        .loc['experiment_timeline_last'] == timestamps[3]
+
+
+def test_run_weight_keeps_terminal_placeholder_but_run_does_not(
+        dataset_factory, signal_factory) -> None:
+    """run_weight 为 walk-forward 保留最后一期；run 不把它当作可评价决策。"""
+    ds, signal, timestamps, products = _build_rank_scenario(
+        dataset_factory, signal_factory)
+    runner = DiagnosticPortfolioExperimentRunner(
+        signal, ds, _rank_spec(interval=2))
+
+    weight_result = runner.run_weight()
+    result = runner.run()
+
+    assert weight_result.rebalance_flags.index.equals(
+        weight_result.experiment_timeline)
+    assert bool(weight_result.rebalance_flags.iloc[-1]) is False
+    assert weight_result.target_weights.index.get_level_values(
+        'timestamp').unique().tolist() == weight_result.experiment_timeline.tolist()
+
+    decision_timeline = weight_result.experiment_timeline[:-1]
+    assert result.target_weights.index.get_level_values(
+        'timestamp').unique().tolist() == decision_timeline.tolist()
+    assert result.turnover.index.equals(result.decision_cost.index)
+    assert result.exposures.index.equals(result.decision_cost.index)
+    assert result.portfolio_returns.index.equals(
+        weight_result.experiment_timeline[1:])
 
 
 def test_rank_future_signal_change_does_not_affect_past_weights(

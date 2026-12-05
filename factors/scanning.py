@@ -1,4 +1,4 @@
-"""因子研究-参数扫描组件箱。"""
+"""因子研究-参数扫描工具箱。"""
 from __future__ import annotations
 from dataclasses import field, replace, dataclass
 from typing import Any, Literal

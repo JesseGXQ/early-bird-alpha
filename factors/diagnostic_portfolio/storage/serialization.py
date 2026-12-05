@@ -206,20 +206,46 @@ def signal_to_dict(signal: DiagnosticSignal) -> dict[str, Any]:
     })
 
 
+def _encode_date_like(
+        value: date | datetime | pd.Timestamp | None,
+) -> tuple[date | datetime | pd.Timestamp | None, str | None]:
+    """记录 date-like 值的原始类型，供反序列化时精确还原。"""
+    if value is None:
+        return None, None
+    if isinstance(value, pd.Timestamp):
+        return value, 'timestamp'
+    if isinstance(value, datetime):
+        return value, 'datetime'
+    if isinstance(value, date):
+        return value, 'date'
+    raise SerializationError(f'不支持的 date-like 类型 {type(value).__name__}')
+
+
+def _decode_date_like(
+        value: Any,
+        value_type: str | None,
+) -> date | datetime | pd.Timestamp | None:
+    """按 ``_encode_date_like`` 记录的类型还原 date-like 值。"""
+    if value is None:
+        return None
+    if value_type == 'timestamp':
+        return pd.Timestamp(value)
+    if value_type == 'datetime':
+        return datetime.fromisoformat(str(value))
+    return date.fromisoformat(str(value))
+
+
 def portfolio_spec_to_dict(spec: DiagnosticPortfolioSpec) -> dict[str, Any]:
     """序列化完整组合实验配置。"""
-    anchor = spec.rebalance.anchor
-    anchor_type: str | None
-    if isinstance(anchor, pd.Timestamp):
-        anchor_type = 'timestamp'
-    elif isinstance(anchor, datetime):
-        anchor_type = 'datetime'
-    elif isinstance(anchor, date):
-        anchor_type = 'date'
-    else:
-        anchor_type = None
+    start, start_type = _encode_date_like(spec.start)
+    end, end_type = _encode_date_like(spec.end)
+    anchor, anchor_type = _encode_date_like(spec.rebalance.anchor)
     return to_jsonable({
         'name': spec.name,
+        'start': start,
+        'start_type': start_type,
+        'end': end,
+        'end_type': end_type,
         'harvest_profile': asdict(spec.harvest_profile),
         'rebalance': {
             'interval': spec.rebalance.interval,
@@ -242,19 +268,13 @@ def portfolio_spec_from_dict(
         data: Mapping[str, Any]) -> DiagnosticPortfolioSpec:
     """从 manifest 恢复组合实验配置。"""
     rebalance_data = dict(data['rebalance'])
-    anchor_value = rebalance_data.get('anchor')
-    anchor_type = rebalance_data.get('anchor_type')
-    if anchor_value is None:
-        anchor = None
-    elif anchor_type == 'timestamp':
-        anchor = pd.Timestamp(anchor_value)
-    elif anchor_type == 'datetime':
-        anchor = datetime.fromisoformat(str(anchor_value))
-    else:
-        anchor = date.fromisoformat(str(anchor_value))
+    anchor = _decode_date_like(
+        rebalance_data.get('anchor'), rebalance_data.get('anchor_type'))
     risk_data = data.get('risk')
     return DiagnosticPortfolioSpec(
         name=data['name'],
+        start=_decode_date_like(data['start'], data['start_type']),
+        end=_decode_date_like(data['end'], data['end_type']),
         harvest_profile=HarvestProfile(**dict(data['harvest_profile'])),
         rebalance=RebalanceConfig(
             interval=int(rebalance_data['interval']), anchor=anchor),

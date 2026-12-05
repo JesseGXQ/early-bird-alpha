@@ -76,6 +76,8 @@ def test_dataset_spec_round_trip() -> None:
 def test_portfolio_spec_preserves_anchor_type(anchor) -> None:
     spec = DiagnosticPortfolioSpec(
         name='anchor_test',
+        start=None,
+        end=None,
         harvest_profile=market_rank_ls,
         rebalance=RebalanceConfig(interval=5, anchor=anchor),
         constraint=ConstraintConfig(),
@@ -87,6 +89,33 @@ def test_portfolio_spec_preserves_anchor_type(anchor) -> None:
 
     assert restored == spec
     assert type(restored.rebalance.anchor) is type(anchor)
+
+
+@pytest.mark.parametrize(
+    'start, end',
+    [
+        (date(2020, 1, 2), date(2024, 12, 31)),
+        (pd.Timestamp('2020-01-02'), date(2024, 12, 31)),
+        (date(2020, 1, 2), pd.Timestamp('2024-12-31 15:00:00')),
+    ],
+)
+def test_portfolio_spec_preserves_start_end_type(start, end) -> None:
+    spec = DiagnosticPortfolioSpec(
+        name='date_range_test',
+        start=start,
+        end=end,
+        harvest_profile=market_rank_ls,
+        rebalance=RebalanceConfig(interval=5),
+        constraint=ConstraintConfig(),
+        cost=CostConfig(rate=0.0),
+        min_cross_section_size=2,
+    )
+
+    restored = portfolio_spec_from_dict(portfolio_spec_to_dict(spec))
+
+    assert restored == spec
+    assert type(restored.start) is type(start)
+    assert type(restored.end) is type(end)
 
 
 def test_environment_path_does_not_change_semantic_fingerprint() -> None:

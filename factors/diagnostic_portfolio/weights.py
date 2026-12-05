@@ -97,8 +97,11 @@ class WeightStateMachine(ABC):
 
     """
 
-    def __init__(self, spec: DiagnosticPortfolioSpec,
-                 products: list[str]):
+    def __init__(
+            self, 
+            spec: DiagnosticPortfolioSpec,
+            products: list[str],
+            initial_weights: pd.Series | None = None):
         """构造权重状态机；实例化后即处于就绪状态。
 
         Parameters
@@ -113,7 +116,17 @@ class WeightStateMachine(ABC):
         self._spec = spec
         self._products = sorted(products)
         self._n: int = len(self._products)
-        self._w: np.ndarray = np.zeros(self._n, dtype=float)
+        if initial_weights is None:
+            self._w = np.zeros(self._n, dtype=float)
+        else:
+            assert isinstance(initial_weights, pd.Series)
+            assert initial_weights.notna().all()
+            # 下面这里要 fillna(0)，因为假设传入的初始权重序列中的品种数可能
+            # 不等于 len(products)
+            self._w = initial_weights.reindex(self._products)\
+                .fillna(0).to_numpy(dtype=float)
+            
+
         # ------------------------------------------------------------------
     # 通用算子
     # ------------------------------------------------------------------
@@ -148,6 +161,13 @@ class WeightStateMachine(ABC):
     def _commit(self, weights: np.ndarray) -> None:
         """把当期权重写入内部状态（整体替换，不原地修改旧数组）。"""
         self._w = weights
+
+    def warm(self, ret: np.ndarray, timestamp: pd.Timestamp) -> None:
+        """暖机期（时序模式，需要历史收益率计算逆波动率和事前波动率），
+        传递收益率给 risk manager.
+        
+        """
+        raise NotImplementedError()
 
     @abstractmethod
     def update(self, rebalance: bool,
@@ -197,7 +217,11 @@ class MarketRankLSWeightStateMachine(WeightStateMachine):
 
     """
 
-    def __init__(self, spec: DiagnosticPortfolioSpec, products: list[str]):
+    def __init__(
+            self, 
+            spec: DiagnosticPortfolioSpec, 
+            products: list[str],
+            initial_weights: pd.Series | None = None):
         """构造 ``market_rank_ls`` 权重状态机。
 
         Raises
@@ -209,7 +233,7 @@ class MarketRankLSWeightStateMachine(WeightStateMachine):
         if spec.harvest_profile.name != 'market_rank_ls':
             raise ValueError(f'收获范式必须为 "market_rank_ls",'
                              f'现在为 {spec.harvest_profile.name}。')
-        super().__init__(spec=spec, products=products)
+        super().__init__(spec=spec, products=products, initial_weights=initial_weights)
 
     def update(self, rebalance: bool,
                eligible: np.ndarray, signal: np.ndarray,
@@ -351,8 +375,12 @@ class MarketRankLSWeightStateMachine(WeightStateMachine):
 class TSInverseVolatilityWeightMachine(WeightStateMachine):
     """``ts_inv_vol_gross_one`` / ``ts_inv_vol_target_vol`` 权重状态机。"""
 
-    def __init__(self, spec: DiagnosticPortfolioSpec,
-                 products: list[str]):
+    def __init__(
+            self, 
+            spec: DiagnosticPortfolioSpec,
+            products: list[str],
+            initial_weights: pd.Series | None = None
+    ):
         if spec.harvest_profile.name not in (
             'ts_inv_vol_gross_one', 'ts_inv_vol_target_vol'):
             raise ValueError('收获范式必须为 "ts_inv_vol_gross_one" 或 "ts_inv_vol_target_vol"'
@@ -363,12 +391,15 @@ class TSInverseVolatilityWeightMachine(WeightStateMachine):
         if self._is_target_vol:
             self._cov_est_metadata: list[pd.Series] = []
 
-        super().__init__(spec=spec, products=products)
+        super().__init__(spec=spec, products=products, initial_weights=initial_weights)
 
         assert self._spec.risk is not None
         self._risk_manager = DiagnosticPortfolioRiskManager(
             risk_config=self._spec.risk, n_products=self._n
         )
+    def warm(self, ret: np.ndarray, timestamp: pd.Timestamp) -> None:
+        """暖机期，仅递收益率给 risk manager。"""
+        self._risk_manager.append(ret=ret, timestamp=timestamp)
 
     def update(self, rebalance: bool,
                eligible: np.ndarray, signal: np.ndarray,

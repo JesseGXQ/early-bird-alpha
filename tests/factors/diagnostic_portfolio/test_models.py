@@ -68,7 +68,8 @@ def _base_spec_kwargs() -> dict:
 
 def _gross_one_spec(**overrides) -> DiagnosticPortfolioSpec:
     kwargs = dict(
-        name='gross_one', harvest_profile=ts_inv_vol_gross_one,
+        name='gross_one', start=None, end=None,
+        harvest_profile=ts_inv_vol_gross_one,
         constraint=ConstraintConfig(),
         risk=RiskConfig(volatility_lookback=5, volatility_min_periods=3),
         clip_bound=1.0)
@@ -79,7 +80,8 @@ def _gross_one_spec(**overrides) -> DiagnosticPortfolioSpec:
 
 def _target_vol_spec(**overrides) -> DiagnosticPortfolioSpec:
     kwargs = dict(
-        name='target_vol', harvest_profile=ts_inv_vol_target_vol,
+        name='target_vol', start=None, end=None,
+        harvest_profile=ts_inv_vol_target_vol,
         risk=RiskConfig(
             volatility_lookback=5, volatility_min_periods=3,
             covariance_lookback=5, covariance_min_periods=3,
@@ -93,7 +95,8 @@ def _target_vol_spec(**overrides) -> DiagnosticPortfolioSpec:
 
 def _market_rank_spec(**overrides) -> DiagnosticPortfolioSpec:
     kwargs = dict(
-        name='rank', harvest_profile=market_rank_ls,
+        name='rank', start=None, end=None,
+        harvest_profile=market_rank_ls,
         constraint=ConstraintConfig(),
         min_cross_section_size=2)
     kwargs.update(_base_spec_kwargs())
@@ -332,7 +335,8 @@ def test_spec_valid_configurations(spec_factory) -> None:
 def test_spec_rejects_unsupported_profile() -> None:
     with pytest.raises(ValueError, match='不支持的 HarvestProfile'):
         DiagnosticPortfolioSpec(
-            name='bad', harvest_profile=sector_risk_budget_cta,
+            name='bad', start=None, end=None,
+            harvest_profile=sector_risk_budget_cta,
             constraint=ConstraintConfig(),
             **_base_spec_kwargs(),
             risk=RiskConfig(volatility_lookback=5, volatility_min_periods=3),
@@ -461,6 +465,23 @@ def test_spec_is_frozen() -> None:
         spec.name = 'other'  # type: ignore[misc]
 
 
+def test_spec_start_end_optional_and_validated() -> None:
+    spec = _market_rank_spec()
+    assert spec.start is None
+    assert spec.end is None
+
+    start = date(2024, 1, 2)
+    end = pd.Timestamp('2024-03-01')
+    assert _market_rank_spec(start=start, end=end).start is start
+
+    with pytest.raises(ValueError, match='必须是 datetime.date'):
+        _market_rank_spec(start='2024-01-02')
+    with pytest.raises(ValueError, match='必须晚于'):
+        _market_rank_spec(start=date(2024, 3, 1), end=date(2024, 1, 1))
+    with pytest.raises(ValueError, match='必须晚于'):
+        _market_rank_spec(start=date(2024, 1, 1), end=date(2024, 1, 1))
+
+
 # ============================================================
 # 注册表
 # ============================================================
@@ -497,8 +518,8 @@ def test_public_exports_from_factors_package() -> None:
 
     # 子包导出运行器与可复用纯函数。
     for name in (
-        'DiagnosticPortfolioExperimentRunner', 'align_inputs',
-        'build_global_timeline', 'build_rebalance_schedule',
+        'DiagnosticPortfolioExperimentRunner', '_align_inputs',
+        '_build_timeline', '_build_rebalance_schedule',
         'MarketRankLSWeightStateMachine', 'TSInverseVolatilityWeightMachine',
     ):
         assert name in dp.__all__

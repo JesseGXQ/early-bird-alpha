@@ -68,7 +68,10 @@ base_cost_config = CostConfig(rate=3e-4)
 
 # profile = mark_rank_ls
 mrls_base_spec = DiagnosticPortfolioSpec(
-    name='mrls_base', harvest_profile=market_rank_ls, rebalance=base_rebalance_config,
+    name='mrls_base', 
+    start=None, 
+    end=None,
+    harvest_profile=market_rank_ls, rebalance=base_rebalance_config,
     constraint=base_constraint_config, cost=base_cost_config, 
     min_cross_section_size=5, 
     missing_return_policy='default_to_zero_and_warning'
@@ -77,7 +80,10 @@ mrls_base_spec = DiagnosticPortfolioSpec(
 tsgo_base_risk_config = RiskConfig(
     volatility_lookback=30, volatility_min_periods=5)
 tsgo_base_spec = DiagnosticPortfolioSpec(
-    name='tsgo_base', harvest_profile=ts_inv_vol_gross_one, 
+    name='tsgo_base', 
+    start=None, 
+    end=None,
+    harvest_profile=ts_inv_vol_gross_one, 
     rebalance=base_rebalance_config, constraint=base_constraint_config,
     cost=base_cost_config, risk=tsgo_base_risk_config, 
     missing_return_policy='default_to_zero_and_warning'
@@ -90,7 +96,10 @@ tstv_base_risk_config = dreplace(
 tstv_base_constraint_config = ConstraintConfig(
     max_gross=2.5, max_volatility_scaler=2.5)
 tstv_base_spec = DiagnosticPortfolioSpec(
-    name='tstv_base', harvest_profile=ts_inv_vol_target_vol,
+    name='tstv_base', 
+    start=None,
+    end=None,
+    harvest_profile=ts_inv_vol_target_vol,
     rebalance=base_rebalance_config, constraint=tstv_base_constraint_config,
     risk=tstv_base_risk_config, cost=base_cost_config,
     missing_return_policy='default_to_zero_and_warning'

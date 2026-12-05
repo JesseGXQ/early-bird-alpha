@@ -269,19 +269,19 @@ class DiagnosticSignal:
 @dataclass(frozen=True)
 class RebalanceConfig:
     """
-    全局固定间隔调仓规则。
+    固定间隔调仓规则。
 
     Parameters
     ----------
     interval : int
-        正整数，表示每隔多少个全局研究时点调仓一次。
+        正整数，表示每隔多少个研究时点调仓一次。
     anchor : date or pd.Timestamp or None, optional
-        调仓锚点；None 表示全局时间轴首个时间戳。anchor 不在时间轴上
+        调仓锚点；None 表示时间轴首个时间戳。anchor 不在时间轴上
         时，使用大于等于 anchor 的首个时间戳作为实际锚点，默认 None。
 
     Notes
     -----
-    anchor 与调仓日相对全局时间轴的位置在运行期确定；本对象不持有
+    anchor 与调仓日相对时间轴的位置在运行期确定；本对象不持有
     时间轴，因此不在此处校验“anchor 晚于倒数第二个时间戳”。
 
     """
@@ -581,6 +581,10 @@ class DiagnosticPortfolioSpec:
         本次组合实验名称，非空。
     harvest_profile : HarvestProfile
         收获范式，必须属于 V1 支持的研究配方。
+    start: datetime.date or pd.Timestamp or None
+        实验开始时间， 为 None 时采用可用的最早时间（主面板最早时间）。
+    end: datetime.date or pd.Timestamp or None
+        实验结束时间，为 None 时采用可用的最晚时间。
     rebalance : RebalanceConfig
         调仓规则。
     constraints : ConstraintConfig
@@ -628,6 +632,8 @@ class DiagnosticPortfolioSpec:
     """
 
     name: str
+    start: date | pd.Timestamp | None
+    end: date | pd.Timestamp | None
     harvest_profile: HarvestProfile
     rebalance: RebalanceConfig
     constraint: ConstraintConfig
@@ -648,6 +654,16 @@ class DiagnosticPortfolioSpec:
                 'DiagnosticPortfolioSpec.harvest_profile 必须是 '
                 f'HarvestProfile，收到 {type(self.harvest_profile).__name__}'
             )
+        
+        
+        for field in (self.start, self.end):
+            if field is not None:
+                if not isinstance(field, (date, pd.Timestamp)):
+                    raise ValueError(f'DiagnosticPortfolioSpec.{field} 必须是 datetime.date 或 pd.Timestamp。')
+        if self.start is not None and self.end is not None:
+            if pd.Timestamp(self.end) <= pd.Timestamp(self.start):
+                raise ValueError(f'DiagnosticPortfolioSpec.end 必须晚于 DiagnosticPortfolioSpec.start。')
+            
         if not isinstance(self.rebalance, RebalanceConfig):
             raise ValueError(
                 'DiagnosticPortfolioSpec.rebalance 必须是 RebalanceConfig，'

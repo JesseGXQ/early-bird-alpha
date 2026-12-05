@@ -23,7 +23,7 @@ import pandas as pd
 
 from factors.diagnostic_portfolio.experiment import (
     DiagnosticPortfolioExperimentRunner,
-    align_inputs,
+    _align_inputs,
 )
 from factors.diagnostic_portfolio.models import (
     DiagnosticPortfolioResult,
@@ -208,7 +208,7 @@ class DiagnosticPortfolioStore:
 
         """
         self._validate_save_inputs(dataset, signal, spec, result, note, tags)
-        experiment_panel = align_inputs(signal, dataset)
+        experiment_panel = _align_inputs(signal, dataset)
         created_at = datetime.now().astimezone()
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         temporary_path = Path(tempfile.mkdtemp(
