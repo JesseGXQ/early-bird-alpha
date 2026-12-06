@@ -192,6 +192,8 @@ def run_quickstart(
     )
     portfolio_spec = DiagnosticPortfolioSpec(
         name='factor_quickstart_market_rank_ls',
+        start=None,
+        end=None,
         harvest_profile=market_rank_ls,
         rebalance=RebalanceConfig(interval=REBALANCE_INTERVAL, anchor=None),
         constraint=ConstraintConfig(),

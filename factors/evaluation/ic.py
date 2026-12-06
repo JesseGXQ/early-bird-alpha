@@ -9,8 +9,6 @@ import numpy as np
 import statsmodels.api as sm
 from arch.bootstrap import \
     CircularBlockBootstrap as cb_bootstrap
-from factors.evaluation.common import \
-    SelectedGroup, select_group_sample, group_to_series
 import warnings
 
 @dataclass(frozen=True)
@@ -57,38 +55,143 @@ class TSICEvaluationResults:
 
 
 
-def _ic_valid_group(
-        data: pd.DataFrame,
-        rank: bool = False
-) -> float:
-    """对一个有效组计算 IC 或 rank IC。
-    
-    Parameters
-    ------
-    data: pd.DataFrame
-        MultiIndex[timestamp, product], 包含 'factor', 'label' 两列。
-    rank: bool, optional
-        若为 True，计算 RankIC，否则计算 pearson IC。
+def _select_group_arrays(
+        group: pd.DataFrame,
+        min_observations: int,
+        nan_policy: Literal['strict', 'drop'],
+) -> tuple[
+        np.ndarray | None, np.ndarray | None,
+        int, int | None, int | None, int | None]:
+    """从单个评价单元中筛选合格样本，返回 numpy 视图而非 pandas 子集。
 
-    Returns
-    ------
-    float
-        IC  或 RankIC 。
+    这是 ``common.py::select_group_sample`` 在 IC 评估路径上的等价实现，
+    语义（品种池、nan_policy、min_observations、single value 的判定顺序与
+    invalid_code）保持一致，但组内不再创建 DataFrame 子集，以避免逐组
+    ``.loc`` / ``.dropna`` / ``.isna`` 的高额固定开销。
+
+    返回 ``(valid_factor, valid_label, n_eligible, n_valid, n_dropped,
+    invalid_code)``；仅当 ``invalid_code`` 为 None 时前两项非空。
     """
-    if not rank:
-        return data['factor'] \
-            .corr(data['label'])
-    return data['factor'].rank() \
-    .corr(data['label'].rank())
+    universe = group['universe'].to_numpy(dtype=bool)
+    factor = group['factor'].to_numpy(dtype='float64', na_value=np.nan)
+    label = group['label'].to_numpy(dtype='float64', na_value=np.nan)
 
-def _ic_group(
-        group: SelectedGroup,
-        rank: bool = False
+    # 1. 品种池
+    n_eligible = int(universe.sum())
+    if n_eligible == 0:
+        return None, None, 0, None, None, 9
+
+    # 2. 缺失值策略
+    if nan_policy == 'strict':
+        valid_factor = factor[universe]
+        valid_label = label[universe]
+        if np.isnan(valid_factor).any() or np.isnan(valid_label).any():
+            return None, None, n_eligible, None, None, 1
+        n_valid = n_eligible
+        n_dropped = None
+    else:  # nan_policy == 'drop'
+        mask = universe & ~np.isnan(factor) & ~np.isnan(label)
+        valid_factor = factor[mask]
+        valid_label = label[mask]
+        n_valid = int(valid_factor.size)
+        n_dropped = n_eligible - n_valid
+
+    # 3. 有效样本数门槛
+    if n_valid < min_observations:
+        return None, None, n_eligible, n_valid, n_dropped, 3
+
+    # 4. single value 检查（valid 样本中不含缺失值，np.unique 等价于
+    #    Series.nunique(dropna=True)）
+    if np.unique(valid_factor).size == 1:
+        return None, None, n_eligible, n_valid, n_dropped, 4
+    if np.unique(valid_label).size == 1:
+        return None, None, n_eligible, n_valid, n_dropped, 5
+
+    return valid_factor, valid_label, n_eligible, n_valid, n_dropped, None
+
+def _prepare_group_samples(
+        df: pd.DataFrame,
+        by: Literal['timestamp', 'product'],
+        min_observations: int,
+        nan_policy: Literal['strict', 'drop'],
+) -> tuple[
+        list[np.ndarray | None],
+        list[np.ndarray | None],
+        pd.DataFrame]:
+    """单遍完成分组筛选，供 IC 与 RankIC 共享。
+
+    返回 ``(valid_factors, valid_labels, group_metadata)``：前两者与
+    分组顺序一一对应，无效组为 None；``group_metadata`` 的索引为分组键。
+    """
+    if not pd.api.types.is_bool_dtype(df['universe'].dtype):
+        raise TypeError("universe 必须是布尔列。")
+    if df['universe'].isna().any():
+        raise ValueError("universe 不能包含缺失值。")
+
+    groups = df.groupby(level=by, sort=True)
+    keys = groups.size().index
+    n_groups = len(keys)
+
+    valid_factors: list[np.ndarray | None] = [None] * n_groups
+    valid_labels: list[np.ndarray | None] = [None] * n_groups
+    n_eligible = np.empty(n_groups, dtype=float)
+    n_valid = np.empty(n_groups, dtype=float)
+    n_dropped = np.empty(n_groups, dtype=float)
+    invalid_code = np.empty(n_groups, dtype=float)
+
+    for i, (_, group) in enumerate(groups):
+        factor, label, n_elig, n_val, n_drop, code = _select_group_arrays(
+            group, min_observations, nan_policy)
+        n_eligible[i] = n_elig
+        n_valid[i] = np.nan if n_val is None else n_val
+        n_dropped[i] = np.nan if n_drop is None else n_drop
+        invalid_code[i] = np.nan if code is None else code
+        if code is None:
+            valid_factors[i] = factor
+            valid_labels[i] = label
+
+    group_metadata = pd.DataFrame(
+        {
+            'n_eligible': n_eligible,
+            'n_valid': n_valid,
+            'n_dropped': n_dropped,
+            'invalid_code': invalid_code,
+        },
+        index=keys,
+    )
+    return valid_factors, valid_labels, group_metadata
+
+def _ic_from_arrays(
+        factor: np.ndarray,
+        label: np.ndarray,
+        rank: bool
 ) -> float:
-    if group.invalid_code is None: # valid group
-        assert group.data is not None
-        return _ic_valid_group(group.data, rank)
-    return np.nan
+    """对单个有效组计算 IC 或 RankIC（组内无缺失值）。"""
+    if rank:
+        factor = pd.Series(factor).rank().to_numpy(dtype=float)
+        label = pd.Series(label).rank().to_numpy(dtype=float)
+    factor = factor - factor.mean()
+    label = label - label.mean()
+    denominator = np.sqrt(
+        (factor ** 2).sum() * (label ** 2).sum())
+    if denominator == 0:
+        return np.nan
+    return float((factor * label).sum() / denominator)
+
+def _ic_series(
+        valid_factors: list[np.ndarray | None],
+        valid_labels: list[np.ndarray | None],
+        rank: bool,
+        index: pd.Index,
+) -> pd.Series:
+    """按分组顺序计算 IC 序列，无效组为 NaN。"""
+    values = np.full(len(index), np.nan, dtype=float)
+    for i, (factor, label) in enumerate(
+            zip(valid_factors, valid_labels)):
+        if factor is not None:
+            assert label is not None
+            values[i] = _ic_from_arrays(factor, label, rank)
+    return pd.Series(values, index=index)
 
 def _icir(
         valid_ic: pd.Series,
@@ -215,19 +318,23 @@ def _cs_ic_details(
         bs_seed: int = 42,
         bs_reps: int = 500,
         bs_confidence_level: float = 0.95,
-) -> CSICEvaluationResults:    
+        prepared: tuple[
+            list[np.ndarray | None],
+            list[np.ndarray | None],
+            pd.DataFrame] | None = None,
+) -> CSICEvaluationResults:
     # 1. 根据 nan_policy 和 min_observations 挑选每组数据
-    selected: pd.Series = \
-        df.groupby(level='timestamp') \
-        .apply(select_group_sample,  # pyright: ignore[reportArgumentType]
-               min_observations=min_observations,
-               nan_policy=nan_policy)  # type: ignore
-    group_meta: pd.DataFrame = selected \
-        .apply(group_to_series)
+    #    （prepared 由 ic_details 传入，让 IC 与 RankIC 共享同一遍筛选）
+    if prepared is None:
+        prepared = _prepare_group_samples(
+            df, 'timestamp', min_observations, nan_policy)
+    valid_factors, valid_labels, group_meta = prepared
+    # 两个 rank 结果共享筛选结果，但分组元数据各自持有副本，避免外部
+    # 修改一个结果时影响另一个结果。
+    group_meta = group_meta.copy()
 
     # 2. 计算 IC 或 RankIC
-    ic = selected.transform(
-        _ic_group, rank=rank)
+    ic = _ic_series(valid_factors, valid_labels, rank, group_meta.index)
 
     # 3. 汇总统计
     ic_summary = _summarize(ic)
@@ -303,18 +410,18 @@ def _ts_ic_details(
         df: pd.DataFrame,
         min_observations: int,
         nan_policy: Literal['strict', 'drop'] = 'drop',
+        prepared: tuple[
+            list[np.ndarray | None],
+            list[np.ndarray | None],
+            pd.DataFrame] | None = None,
 ) -> TSICEvaluationResults:
-    selected: pd.Series = \
-        df.groupby(level='product') \
-        .apply(select_group_sample,  # pyright: ignore[reportArgumentType]
-               min_observations=min_observations,
-               nan_policy=nan_policy)  # type: ignore
-    group_meta = selected \
-        .apply(group_to_series)
+    if prepared is None:
+        prepared = _prepare_group_samples(
+            df, 'product', min_observations, nan_policy)
+    valid_factors, valid_labels, group_meta = prepared
+    group_meta = group_meta.copy()
 
-    ic = selected.transform(
-        _ic_group, rank=rank
-    )
+    ic = _ic_series(valid_factors, valid_labels, rank, group_meta.index)
 
     ic_summary = _summarize(ic)
 
@@ -421,6 +528,9 @@ def ic_details(
 
     results = []
     if mode == 'cross_sectional':
+        # 筛选与分组元数据只算一遍，供 IC / RankIC 共用
+        prepared = _prepare_group_samples(
+            df, 'timestamp', min_observations, nan_policy)
         for rank in [False, True]:
             res = _cs_ic_details(
             rank=rank,
@@ -434,16 +544,20 @@ def ic_details(
             bs_block_size=bs_block_size,
             bs_seed=bs_seed,
             bs_reps=bs_reps,
-            bs_confidence_level=bs_confidence_level
+            bs_confidence_level=bs_confidence_level,
+            prepared=prepared
         )
             results.append(res)
     else: # mode = 'time_series' 
+        prepared = _prepare_group_samples(
+            df, 'product', min_observations, nan_policy)
         for rank in [False, True]:
             res = _ts_ic_details(
                 rank=rank,
                 df=df, 
                 min_observations=min_observations,
-                nan_policy=nan_policy
+                nan_policy=nan_policy,
+                prepared=prepared
             )
             results.append(res)
     return results[0], results[1]
@@ -451,9 +565,14 @@ def ic_details(
 #===========================================================================
 # 2026-11：
 # 原有 IC 计算性能拉胯，主要是不断地做 groupby apply/transform
-# 操作非常耗时。这一块重构有成本，我选择保留，作为更细致和全面的检验入口。
-# 同时新写性能更好的向量化版本，以便支持研究中的参数扫描需求。
-# ==========================================================================
+# 操作非常耗时。我选择了保留完整检验入口、另写向量化版本支持参数扫描。
+#
+# 2026-12：
+# 完整入口（ic_details）已做了针对性优化：分组筛选只做一遍、供 IC 与
+# RankIC 共用；组内改在 numpy 视图上完成品种池 / 缺失值 / 单值检查，
+# 不再逐组创建 DataFrame 子集。语义与 select_group_sample 保持一致，
+# 见 tests/factors/evaluation/test_ic_details.py。
+#===========================================================================
 
 def fast_cs_ic_matrix_input(
         fmat: np.ndarray,
