@@ -1,0 +1,26 @@
+{
+  "snapshot_rows": 2442026,
+  "snapshot_files": 1403,
+  "products": 96,
+  "contracts": 11097,
+  "trading_days": 7684,
+  "first_date": "1995-04-17",
+  "last_date": "2026-11-27",
+  "exchanges": [
+    "CFFEX",
+    "CZCE",
+    "DCE",
+    "GFEX",
+    "INE",
+    "SHFE"
+  ],
+  "warehouse_rows": 2675499,
+  "warehouse_products": 97,
+  "warehouse_first": "2006-01-06",
+  "warehouse_last": "2026-09-11",
+  "product_meta": 99,
+  "registry_rows": 11101,
+  "daily_status_rows": 1944489,
+  "master_tables": 96,
+  "rollover_calendars": 96
+}
