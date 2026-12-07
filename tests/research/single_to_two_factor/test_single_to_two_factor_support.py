@@ -41,7 +41,7 @@ def inputs():
 
 
 def make_spec(ts=False):
-    return DiagnosticPortfolioSpec(name='test', harvest_profile=ts_inv_vol_target_vol if ts else market_rank_ls,
+    return DiagnosticPortfolioSpec(name='test', start=None, end=None, harvest_profile=ts_inv_vol_target_vol if ts else market_rank_ls,
         rebalance=RebalanceConfig(5), constraint=ConstraintConfig(max_gross=2.5 if ts else None,
             max_product_weight=0.2, max_volatility_scaler=2.5 if ts else None), cost=CostConfig(0.0001),
         risk=RiskConfig(5, 5, 10, 8, 0.1) if ts else None,

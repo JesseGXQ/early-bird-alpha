@@ -359,7 +359,7 @@ def verify_snapshot(root):
     ret = pd.read_parquet(root/'input_returns.parquet')
     weights = pd.read_parquet(root/'target_weights.parquet')
     elig = pd.read_parquet(root/'input_eligible.parquet').reindex_like(ret).fillna(False)
-    spec = DiagnosticPortfolioSpec(name='weight_replay', harvest_profile=market_rank_ls,
+    spec = DiagnosticPortfolioSpec(name='weight_replay', start=None, end=None, harvest_profile=market_rank_ls,
         rebalance=RebalanceConfig(1), constraint=ConstraintConfig(), cost=CostConfig(manifest['spec']['cost_rate']),
         min_cross_section_size=2, annualization_factor=manifest['spec']['annualization_factor'], missing_return_policy='raise')
     replayed = target_ledger(MatrixPanel(ret, elig), weights, spec)[6]

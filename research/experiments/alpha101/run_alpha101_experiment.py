@@ -232,6 +232,8 @@ def build_market_rank_ls_spec(factor_name: str) -> DiagnosticPortfolioSpec:
     """构造 market_rank_ls 的完整实验配置。"""
     return DiagnosticPortfolioSpec(
         name=f'{factor_name}_market_rank_ls',
+        start=None,
+        end=None,
         harvest_profile=market_rank_ls,
         rebalance=RebalanceConfig(interval=REBALANCE_INTERVAL, anchor=EVAL_START),
         constraint=ConstraintConfig(),
@@ -245,6 +247,8 @@ def build_ts_inv_vol_spec(factor_name: str) -> DiagnosticPortfolioSpec:
     """构造 ts_inv_vol_gross_one 的完整实验配置。"""
     return DiagnosticPortfolioSpec(
         name=f'{factor_name}_ts_inv_vol_gross_one',
+        start=None,
+        end=None,
         harvest_profile=ts_inv_vol_gross_one,
         rebalance=RebalanceConfig(interval=REBALANCE_INTERVAL, anchor=EVAL_START),
         constraint=ConstraintConfig(),

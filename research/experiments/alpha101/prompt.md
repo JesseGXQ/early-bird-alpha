@@ -66,6 +66,8 @@ cost_config = CostConfig(rate=3e-5)
 
 spec = DiagnosticPortfolioSpec(
     name='...',  # 替换
+    start=None,
+    end=None,
     harvest_profile=market_rank_ls, 
     rebalance=rebalance_config, 
     constraint=constraint_config, 
@@ -91,6 +93,8 @@ risk_config = RiskConfig(
 )
 spec = DiagnosticPortfolioSpec(
     name='...', # 替换
+    start=None,
+    end=None,
     harvest_profile=ts_inv_vol_gross_one, 
     rebalance=rebalance_config, 
     constraint=constraint_config, 

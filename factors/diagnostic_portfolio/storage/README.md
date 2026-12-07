@@ -212,6 +212,8 @@ signal = DiagnosticSignal(
 
 spec = DiagnosticPortfolioSpec(
     name='quickstart',
+    start=None,
+    end=None,
     harvest_profile=market_rank_ls,
     rebalance=RebalanceConfig(interval=1),
     constraint=ConstraintConfig(),

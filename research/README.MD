@@ -54,3 +54,14 @@ dataset, facade = build_dataset_with_facade()   # 还需要 facade.rule_query �
 默认值（`DEFAULT_START_DATE`、`DEFAULT_EXCLUDED_PRODUCTS`、`DEFAULT_UNIVERSE`
 等）只是调用参数的初始值，需要不同口径时在调用处覆盖，不要在 notebook 里
 另存一份影子默认值。该模块只放设定，不放实验逻辑与结论。
+
+## 市场跟踪专题
+
+入口为 research/notebooks/market_tracking/market_tracking.ipynb，辅助代码集中于
+research/experiments/market_tracking/support.py。先更新本地数据库，再在 Conda base
+中从头运行；通过 ASOF_DATE 指定历史截止日，None 请求本地最新可用数据。
+专题观察商品、股指和国债的市场结构、标准风格表现及持仓贡献，不自动更新数据，
+也不保存逐次快照。完整运行的图表输出保存在 notebook 内。
+
+连续归一化动量与纯方向动量使用相同组合规则。所有基准复用现有权重状态机与记账，
+SF 的历史缺失收益通过显式基准排除清单处理，市场观察仍保留该品种；数据修复后可清空清单。
