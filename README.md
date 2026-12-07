@@ -1,6 +1,10 @@
-# Early Bird Alpha
+﻿<p align="center">
+  <img src="logo_2.png" alt="Early Bird Alpha logo" width="175">
+</p>
 
-面向中国期货市场的多因子策略量化研究框架，覆盖数据引擎、因子评价、组合实验与回测。
+<h1 align="center">Early Bird Alpha</h1>
+
+<p align="center">面向中国期货市场的多因子策略量化研究框架，覆盖数据引擎、因子评价、组合实验与回测。</p>
 
 ## 项目背景
 
