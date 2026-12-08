@@ -235,6 +235,12 @@ receipts = facade.get_warehouse_receipt_data(
 - [展期收益率, RollYieldFactor](research/notebooks/202611/roll_yield_factor.ipynb)
 - [全曲线斜率, CurveSlope](research/notebooks/202611/curve_slope.ipynb)
 - [仓单变化率, ReceiptChange](research/notebooks/202611/receipt_change.ipynb)
+- [有符号增仓, SignedOpenInterestChange](research/notebooks/202611/signed_open_interest_change_single_factor_research_standard_mine.ipynb)
+- [减仓衰竭因子, OpenInterestExhaustion](research/notebooks/202611/open_interest_exhaustion.ipynb)
+
+#### Momentum Conditionality 专题
+
+- [初始思路文档——动量的条件性与可检验假设](<research/memo/20261208 动量的条件性与可检验假设.md>)
 
 ### 多因子策略
 
