@@ -22,6 +22,7 @@ DEFAULT_ORDER = [
     'receipt_change',
     'roll_yield_factor',
     'open_interest_exhaustion',
+    'seasonal_receipt_scarcity',
 ]
 
 

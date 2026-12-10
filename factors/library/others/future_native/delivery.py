@@ -141,6 +141,8 @@ class SeasonalReceiptScarcity(Factor, WarningMixin):
     - 严格因果：历史样本只使用 ``t - 365`` 天之前的数据，且不包含当年数据。
     - 输出索引只包含仓单数据中真实存在的 (trading_date, product)。
     - 新品种或仓单历史不足 ``min_years + 1`` 年时，因子为 NaN。
+    - 同季节历史样本只有一种取值（标准差为 0 或只剩浮点噪声）时为 NaN，
+      避免把恒定仓单放大成天文数字量级的伪信号。
     - 仓单为 0 是有效观测（``log1p(0)=0``），代表可交割供给极低。
     """
 
@@ -274,9 +276,14 @@ class SeasonalReceiptScarcity(Factor, WarningMixin):
                 continue
             if np.unique(sample_years).size < self.min_years:
                 continue
+            # 样本恒定时 np.std 会得到浮点噪声（如 1e-15）而不是精确 0，
+            # 直接相除会放大成 1e13 量级的伪极端值；要求样本至少两种取值，
+            # 并给标准差一个远小于任何真实仓单变化的数值下限。
+            if np.unique(sample).size < 2:
+                continue
 
             std = float(np.std(sample, ddof=1))
-            if not np.isfinite(std) or std <= 0:
+            if not np.isfinite(std) or std <= 1e-8:
                 continue
             values[i] = - (x[i] - float(np.mean(sample))) / std
 

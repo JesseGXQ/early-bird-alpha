@@ -119,6 +119,11 @@ CONTROL_MOMENTUM: dict[str, Any] = {
     'vol_lookback': 60,
     'vol_min_periods': 30,
 }
+#: 仓单流量对照，取 RECEIPT-v2 的参考变体口径（库默认 20/5）。
+CONTROL_RECEIPT: dict[str, Any] = {
+    'lookback': 20,
+    'ffill_limit': 5,
+}
 
 
 def _protocol(**overrides: Any) -> dict[str, Any]:
@@ -711,12 +716,161 @@ OI_EXHAUSTION = {
     ),
 }
 
+# ============================================================
+# 6. SeasonalReceiptScarcity
+# ============================================================
+
+SEASONAL_RECEIPT_SCARCITY = {
+    'name': 'seasonal_receipt_scarcity',
+    'kind': 'seasonal_receipt',
+    'protocol_id': 'SRS-v1',
+    'title': '`SeasonalReceiptScarcity`（季节仓单稀缺）单因子研究',
+    'display_name': 'SeasonalReceiptScarcity（季节仓单稀缺）',
+    'class_module': 'factors.library.others.future_native.delivery',
+    'class_name': 'SeasonalReceiptScarcity',
+    'problem_md': [
+        '**经济假设**：注册仓单是「已注册、可交割」的供给凭证，且其水平有强季节性'
+        '（农产品收割季累库、工业品春节前后累库）。把当前仓单与「历史同季节」的分布'
+        '比较，比直接看环比变化更接近真实的供给松紧：当前仓单低于历史同周常态时，'
+        '可交割供给偏紧，近月价格更容易获得支撑。因子取'
+        '`F_t = -(x_t - mean(H_t)) / std(H_t)`，其中 `x_t = log(1+W_t)`，'
+        '`H_t` 是 `t-365` 天之前、同 ISO 周（±`week_window`）的历史样本。',
+        '',
+        '**统计假设**：季节稀缺度对未来收益存在稳定的预测关系；在控制展期收益率、'
+        '动量与同胞仓单流量因子（`ReceiptChange`，`lookback=20, ffill_limit=5`）后仍有'
+        '增量。加入仓单流量对照，是为了回答「水平型季节稀缺是否只是流量变化的另一种'
+        '写法」；这一选择按机制先验确定，不依据实测相关性。',
+        '',
+        '**投资假设**：把同一信号分别映射为截面排名多空（CS）与时序逆波动率 + '
+        '目标波动率（TS）两种研究组合后，扣除代理成本仍能获得可解释的收益。',
+        '',
+        '**样本边界**：仓单库的起点是分层的——DCE 油脂/谷物自 2006 年、SHFE 自 '
+        '2014-05、CZCE 自 2018-01，且因子要求 3 年同季节历史，因此各品种的有效起点'
+        '约为数据起点 + 3 年。研究期固定为 2018-01-01 至 2024-12-31，walk-forward '
+        '只有 4 个测试年（2021–2024）。2018–2020 年截面中位只有 20–23 个品种，'
+        '2021 年 CZCE 品种满足历史门槛后集中进入，截面跳到 37–51 个品种，这是一次'
+        '结构性变化，不能当作平稳样本解读。仓单不是社会总库存，只解释交割月附近的'
+        '供给约束；期限结构与仓单因子只对商品有意义，因此显式剔除 `financial`。',
+        '',
+        BOUNDARY,
+    ],
+    'section3_md': [
+        '本节回答三个问题：',
+        '',
+        '1. 3 个变体（`week_window ∈ {0, 1, 2}`，`min_years` 固定 3）的覆盖、'
+        '截面均值/离散度和极端值是否可比；',
+        '2. 参考变体（`week_window=1, min_years=3`，库默认口径）的分布形态；',
+        '3. 因子与标签的联合覆盖是否足够，哪些品种因历史不足 3 年而系统性缺失。',
+        '',
+        '`min_years` 不进入扫描网格：实测它与基准变体的逐日截面 Spearman 相关为 '
+        '1.000，把它放进网格只会让候选集翻倍而几乎不产生新信息；`week_window` 才是'
+        '真正的「季节带宽」机制轴。因子是逐品种历史 z-score，一阶自相关中位数约 '
+        '0.95，`clip=3.0` 只在尾部起作用；CS 对单调截断不变，因此保持 `None`。'
+        '同季节历史样本只有一种取值时（例如仓单连续数年恒定），样本标准差只剩浮点'
+        '噪声，因子返回 NaN 而不是把噪声放大成 1e13 量级的伪极端值；这会让个别品种'
+        '在样本前段缺少因子值，属于预期行为。'
+        '2023 年后上市的新品种（SI、LC、AO、BR、SH、PX 等）在样本内不足 3 年，'
+        '因子全为 NaN，同样属于预期行为。',
+    ],
+    'section42_md': [
+        '四种模型：',
+        '',
+        '1. **无控制**：`label ~ factor`，作为基准；',
+        '2. **+展期**：`label ~ factor + roll_yield_near_dominant`；',
+        '3. **+展期+动量**：`label ~ factor + roll_yield_near_dominant + momentum_15_volnorm`；',
+        '4. **+展期+动量+仓单变化**：再控制 `ReceiptChange(lookback=20, ffill_limit=5)`。',
+        '',
+        'CS 使用逐日截面回归系数的均值检验（Newey-West）；TS 同时给出分品种系数分布、'
+        'pooled product-FE 和 pooled product×time-FE。前三个控制块与家族其它 notebook '
+        '完全一致；第四块是本因子特有的「同胞因子增量」检验，只在本文档内使用，'
+        '不冻结为跨 notebook 口径。',
+    ],
+    'section6_md': [
+        '四种相关性，从「信号长得像不像」逐步走到「组合收益是否互补」：',
+        '',
+        '| 指标 | 回答的问题 | 口径 |',
+        '|---|---|---|',
+        '| `signal_rank_corr` | 两个因子给品种的排序像不像？ | 逐日截面 Spearman 相关的均值 |',
+        '| `ic_series_corr` | 两个因子的预测能力是否同高同低？ | CS：逐日 IC 序列相关；TS：分品种 IC 相关 |',
+        '| `mean_position_corr` | 两个策略的持仓像不像？ | 同一 spec 下目标权重的逐日截面相关均值 |',
+        '| `return_corr` | 两个策略的净收益是否同涨同跌？ | 逐日 `proxy_net_return` 相关 |',
+        '| `both_negative_fraction` | 两个策略是否经常同时亏损？ | 共同亏损日占比；与独立性基准对比 |',
+        '',
+        '本因子的参照因子是展期收益率、动量与仓单变化。与 `ReceiptChange` 的相关尤其'
+        '值得看：两者同属交割供给机制，一个刻画水平、一个刻画流量；如果相关很高，'
+        '说明季节调整没有带来新信息。低相关不等于有增益：一个有效因子配一个纯噪声，'
+        '`return_corr` 可能很低，但合成后只会拖累。',
+    ],
+    'section72_md': [
+        '- 训练期 3 年滚动，测试期下一年，`embargo=20`（等于主期限），避免标签跨期泄漏。',
+        '- 候选 = 3 个因子变体 × 7 个持有期 = 21 个。',
+        '- 两套选参规则：',
+        '  - **A**：只看训练期第 0 个 anchor 的 Sharpe（旧规则，基准）；',
+        '  - **C**：取训练期 5 个均匀 anchor 的平均 Sharpe，降低单相位 timing luck。',
+        '- 本因子没有形成窗口（`lookback`）参数，因此**不启用规则 B**（时间尺度先验'
+        '没有对应的参数轴）；这是协议层面的决定，不是候选集为空。',
+        '- 平手规则：先比平均 Sharpe，再比 anchor 间标准差（越小越稳），最后比候选编号。',
+        '- 只有 4 个测试年（2021–2024），每折训练窗口只有 3 年；样本外结论的统计精度'
+        '有限，不能与 2005 起的另外几份 notebook 直接比强弱。',
+        '- 测试：用选中的参数在下一年重新跑一次组合，取目标权重；把各测试年分别拼成'
+        'A/C 两条连续样本外权重，再统一计算成本和绩效。',
+    ],
+    'protocol': _protocol(
+        start_date='2013-01-01',
+        research_start='2018-01-01',
+        first_test_year=2021,
+        data_sources=('main_panel', 'term_structure', 'warehouse_receipt'),
+        receipt_data_guard={
+            'warehouse_receipt_dir': 'db/fundamental/warehouse_receipts',
+            'drop_products_without_file': True,
+        },
+        asset_classes=(
+            'agricultural', 'energy_chemical',
+            'ferrous_metal', 'nonferrous_metal',
+        ),
+        factor_parameter_space={
+            'week_window': [0, 1, 2],
+        },
+        fixed_parameters={'min_years': 3},
+        reference_variant={'week_window': 1},
+        controls={
+            'roll': CONTROL_ROLL,
+            'momentum': CONTROL_MOMENTUM,
+            'receipt': CONTROL_RECEIPT,
+        },
+        control_blocks=[
+            ('无', ()),
+            ('+展期', ('roll',)),
+            ('+展期+动量', ('roll', 'momentum')),
+            ('+展期+动量+仓单变化', ('roll', 'momentum', 'receipt')),
+        ],
+        complementarity_targets=('roll', 'momentum', 'receipt'),
+        primary_horizon=20,
+        performance_periods=[(2018, 2020), (2021, 2022), (2023, 2024)],
+        walk_forward={
+            'train_years': 3, 'validation_years': 0, 'test_years': 1,
+            'mode': 'rolling', 'embargo': 20,
+            'selection_n_anchors': 5,
+            'lookback_interval_ratio': 1.0,
+            'selection_rules': ('A', 'C'),
+            'lookback_parameter': None,
+        },
+        scan_presentation={
+            'facet_rows': [], 'facet_cols': [], 'x': 'week_window',
+            'row_order': [], 'col_order': [],
+            'x_order': [0, 1, 2],
+            'figsize': [10.0, 4.6],
+        },
+    ),
+}
+
 CONFIGS = {
     'momentum': MOMENTUM,
     'roll_yield': ROLL_YIELD,
     'curve_slope': CURVE_SLOPE,
     'receipt_change': RECEIPT_CHANGE,
     'oi_exhaustion': OI_EXHAUSTION,
+    'seasonal_receipt_scarcity': SEASONAL_RECEIPT_SCARCITY,
 }
 
 

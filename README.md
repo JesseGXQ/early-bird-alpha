@@ -236,7 +236,8 @@ receipts = facade.get_warehouse_receipt_data(
 - [全曲线斜率, CurveSlope](research/notebooks/202611/curve_slope.ipynb)
 - [仓单变化率, ReceiptChange](research/notebooks/202611/receipt_change.ipynb)
 - [有符号增仓, SignedOpenInterestChange](research/notebooks/202611/signed_open_interest_change_single_factor_research_standard_mine.ipynb)
-- [减仓衰竭因子, OpenInterestExhaustion](research/notebooks/202611/open_interest_exhaustion.ipynb)
+- [减仓衰竭, OpenInterestExhaustion](research/notebooks/202611/open_interest_exhaustion.ipynb)
+- [季节性仓单稀缺, SeasonalReceiptScarcity](research/notebooks/202611/seasonal_receipt_scarcity.ipynb)
 
 #### Momentum Conditionality 专题
 
@@ -249,6 +250,11 @@ receipts = facade.get_warehouse_receipt_data(
 ### 市场跟踪专题
 
 - [期货市场结构与风格因子表现跟踪](research\notebooks\market_tracking\market_tracking.ipynb)
+- [风格因子的板块归因跟踪](research/notebooks/market_tracking/style_sector_attribution.ipynb)
+
+### 券商研报复现与检验
+
+
 
 ## 四、如何使用
 

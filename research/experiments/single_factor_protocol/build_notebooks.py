@@ -67,7 +67,8 @@ def cell_problem(cfg) -> str:
 
 def cell_section1(cfg) -> str:
     p = cfg['protocol']
-    labels = {'roll': '展期（roll）', 'momentum': '动量（momentum）'}
+    labels = {'roll': '展期（roll）', 'momentum': '动量（momentum）',
+              'receipt': '仓单变化（receipt）'}
     controls = '、'.join(labels[name] for name in p['controls']) if p['controls'] else '无（按协议不设参照因子）'
     targets = '、'.join(labels[name] for name in p['complementarity_targets']) if p['complementarity_targets'] else '不适用'
     blocks = ' / '.join(label for label, _ in p['control_blocks'])
@@ -99,7 +100,7 @@ def cell_section1(cfg) -> str:
 ## 1．研究协议与可复现性
 
 `PROTOCAL` 是唯一的研究协议，所有会影响结果的设定都写在里面，并在后文被真实引用；
-`rolling_w=252`、`n_anchors=5`、`n_jobs=8`、`first_test_year` 这类参数不再散落在分析 cell 里。
+`rolling_w`、`n_anchors`、`scan_n_jobs`、`first_test_year` 这类参数不再散落在分析 cell 里。
 
 **协议卡（人读版）**
 
@@ -166,7 +167,7 @@ display(Markdown(f'协议哈希：`{PROTOCOL_HASH}`。表 1.1 与 §1 代码块�
 
 def cell_data(cfg) -> str:
     p = cfg['protocol']
-    if cfg['kind'] == 'receipt_change':
+    if 'warehouse_receipt' in p['data_sources']:
         sources = """(
     'main_panel',
     'term_structure',
@@ -293,6 +294,9 @@ KEY_BODIES = {
     'oi_exhaustion': (
         "return f\"lookback={params['lookback']}\""
     ),
+    'seasonal_receipt': (
+        "return f\"w{params['week_window']}_y{FIXED['min_years']}\""
+    ),
 }
 
 MAKE_PARAMS_BODIES = {
@@ -300,6 +304,7 @@ MAKE_PARAMS_BODIES = {
     'roll_yield': "return {**params, **FIXED}",
     'receipt_change': "return {**params, **FIXED}",
     'oi_exhaustion': "return {**params, **FIXED}",
+    'seasonal_receipt': "return {**params, **FIXED}",
     'curve_slope': """\
 return {
         'weight_var': params['weight_var'],
@@ -331,6 +336,10 @@ return factor.compute(
         }
     )""",
     'oi_exhaustion': "return factor.compute(dataset.main_panel)",
+    'seasonal_receipt':
+        "return factor.compute(dataset.auxiliary['warehouse_receipt']).reindex(\n"
+        "        dataset.main_panel.index\n"
+        "    )",
 }
 
 
@@ -343,7 +352,13 @@ def cell_factor_build(cfg) -> str:
         extra_import = ''
     else:
         basic_import = "from factors.library.basic import MomentumFactor, RollYieldFactor\n"
-        extra_import = f"from {cfg['class_module']} import {cfg['class_name']}\n"
+        extra_lines = [f"from {cfg['class_module']} import {cfg['class_name']}"]
+        # 仓单变化对照与季节仓单稀缺同属 delivery 模块；避免重复 import。
+        if 'receipt' in cfg['protocol']['controls']:
+            extra_lines.append(
+                'from factors.library.others.future_native.delivery import ReceiptChange'
+            )
+        extra_import = '\n'.join(dict.fromkeys(extra_lines)) + '\n'
     return _md(f"""
 {basic_import}{extra_import}
 from factors.models import LabelSpec
@@ -413,6 +428,15 @@ with redirect_stdout(_factor_log), redirect_stderr(_factor_log):
         control_values['momentum'] = MomentumFactor(
             **PROTOCAL['controls']['momentum']
         ).compute(dataset.main_panel)
+    if 'receipt' in PROTOCAL['controls']:
+        control_values['receipt'] = ReceiptChange(
+            **PROTOCAL['controls']['receipt']
+        ).compute(
+            {{
+                'main_panel': dataset.main_panel,
+                'warehouse_receipt': dataset.auxiliary['warehouse_receipt'],
+            }}
+        )
 
     label_specs = [
         LabelSpec(f'fwd_ret_{{h}}', horizon=h, min_valid_obs=h)
@@ -542,17 +566,20 @@ display(Markdown(
 
 
 def cell_section4(cfg) -> str:
-    return _md("""
+    p = cfg['protocol']
+    return _md(f"""
 ## 4．单因子预测证据
 
 三个层次，逐层收窄：
 
 - **IC**：信号与未来收益的秩相关，回答“排序对不对”；
 - **回归**：控制协议指定的参照因子后，信号系数是否仍显著，回答“有没有增量”；
-- **衰减**：把预测期限从 1 日拉到 60 日，回答“信息在哪个期限最强、什么时候消失”。
+- **衰减**：把预测期限从 1 日拉到 {p['decay_max_horizon']} 日，回答“信息在哪个期限最强、什么时候消失”。
 
-所有推断共用同一组设定：`horizon=5`、`min_obs=5`、Newey-West `max_lags=4`、
-bootstrap `reps=500`、`seed=42`、95% 置信水平。参数来自 `PROTOCAL['inference']`，
+所有推断共用同一组设定：`horizon={p['primary_horizon']}`、`min_obs={p['min_obs']}`、
+Newey-West `max_lags={p['inference']['nw_max_lags']}`、
+bootstrap `reps={p['inference']['bs_reps']}`、`seed={p['inference']['bs_seed']}`、
+{p['inference']['bs_confidence_level']:.0%} 置信水平。参数来自 `PROTOCAL['inference']`，
 不再写死在调用处。
 """)
 
@@ -670,7 +697,7 @@ reg_table = reg_table[[
     'n_obs', 'n_products', 'beta', 'se', 't', 'p',
     'ci_low', 'ci_high', 'positive_ratio',
 ]]
-show_table(reg_table, '表 4.2  回归系数汇总（主期限 5 日）', decimals=4)
+show_table(reg_table, f'表 4.2  回归系数汇总（主期限 {PROTOCAL["primary_horizon"]} 日）', decimals=4)
 
 roll_w = PROTOCAL['complementarity']['rolling_window']
 roll_min = PROTOCAL['complementarity']['rolling_min_periods']
@@ -724,15 +751,16 @@ display(Markdown(
 
 
 def cell_section5_intro(cfg) -> str:
-    return _md("""
+    p = cfg['protocol']
+    return _md(f"""
 ## 5．组合实验：两种收获范式
 
 同一个信号，两种映射：
 
 - **CS（market rank long-short）**：逐日截面排名，做多排名靠前、做空排名靠后，市场去均值，目标 gross=1；
-- **TS（time-series inverse-vol + target-vol）**：逐品种按信号方向配置，逆波动率定仓位，再用协方差估计把组合目标波动率缩放到 10%，受 `max_gross=2.5`、单品种 `max_product_weight=0.2` 约束。
+- **TS（time-series inverse-vol + target-vol）**：逐品种按信号方向配置，逆波动率定仓位，再用协方差估计把组合目标波动率缩放到 {p['risk']['target_volatility']:.0%}，受 `max_gross={p['max_gross']}`、单品种 `max_product_weight={p['max_product_weight']}` 约束。
 
-两种组合共用同一个研究窗口、同一个调仓周期（5 日）、同一个成本假设（单边 3 bp）。
+两种组合共用同一个研究窗口、同一个调仓周期（{p['primary_horizon']} 日）、同一个成本假设（单边 {p['cost_rate'] * 1e4:g} bp）。
 这不是“哪个更好”的竞赛，而是同一信号在不同收获范式下的行为差异。
 """)
 
@@ -965,7 +993,7 @@ display(Markdown(
     f'CS 的 Sharpe 相位极差为 {anchor_table.loc["CS", "range"]:.3f}，'
     f'TS 为 {anchor_table.loc["TS", "range"]:.3f}。'
     f'相位按 `linspace(0, interval-1, {PROTOCAL["anchor_n_anchors"]})` 均匀选取，'
-    '主期限 5 日时覆盖整个调仓周期。若极差与均值同量级，应把“相位选择”视为研究结论的'
+    f'主期限 {PROTOCAL["primary_horizon"]} 日时覆盖整个调仓周期。若极差与均值同量级，应把“相位选择”视为研究结论的'
     '一部分，而不是噪声；后续实盘调仓日不能按回测最优相位挑。'
 ))
 """)
@@ -1771,8 +1799,8 @@ for _label, _ in _CONTROL_BLOCK_SPECS:
 _conclusions.append('- **回归**：' + '；'.join(_reg_lines) + '。')
 _conclusions.append(
     f'- **衰减**：CS 的 ICIR 峰值在 {decay_df["cs_icir"].idxmax()} 日'
-    f'（{decay_df["cs_icir"].max():.4f}），主期限 5 日为 '
-    f'{decay_df.loc[5, "cs_icir"]:.4f}；'
+    f'（{decay_df["cs_icir"].max():.4f}），主期限 {PROTOCAL["primary_horizon"]} 日为 '
+    f'{decay_df.loc[PROTOCAL["primary_horizon"], "cs_icir"]:.4f}；'
     f'TS 的分品种 IC 均值峰值在 {decay_df["ts_mean_ic"].idxmax()} 日。'
 )
 _conclusions.append(
@@ -1912,7 +1940,7 @@ def cell_appendix(cfg) -> str:
 - 数据：`db/market/daily_snapshots`、`db/derived/master_tables`、`db/rules`；数据截止 `{p['end_date']}`。
 - 本 notebook 的图表全部由文件内代码生成；没有外部图片或手工粘贴的结果。
 - 参数扫描与 walk-forward 使用 joblib 多进程；Windows 下为 spawn，首次运行会重复导入模块，属正常现象。
-- 协议哈希 `{p['protocol_id']}` 由 §1 的 `PROTOCOL_HASH` 给出；把本文件与同目录另外三份
+- 协议哈希 `{p['protocol_id']}` 由 §1 的 `PROTOCOL_HASH` 给出；把本文件与同目录其它几份
   单因子 notebook 放在一起阅读时，先核对协议卡与哈希。
 """)
 
@@ -1931,6 +1959,31 @@ show_table(scan_full, f'表 A.1  完整参数扫描结果（{len(scan_full)} 组
 # 组装 notebook
 # ============================================================
 
+
+def _ic_note_cell(cfg) -> str:
+    """IC 汇总 cell：沿用模板实现，只把表题里的“主期限 5 日”改成协议口径。"""
+    template = nbformat.read(TEMPLATE, as_version=4)
+    source = template.cells[15].source
+    return source.replace(
+        "'表 4.1  IC 与 RankIC 汇总（主期限 5 日）'",
+        "f'表 4.1  IC 与 RankIC 汇总（主期限 {PROTOCAL[\"primary_horizon\"]} 日）'",
+    )
+
+
+def _decay_note_cell(cfg) -> str:
+    """衰减 cell：沿用模板实现，只把写死的“主期限 5 日”改成协议口径。"""
+    template = nbformat.read(TEMPLATE, as_version=4)
+    source = template.cells[19].source
+    source = source.replace(
+        '主期限 5 日的 ICIR', '主期限 {PROTOCAL["primary_horizon"]} 日的 ICIR'
+    )
+    source = source.replace(
+        'decay_df.loc[5, "cs_icir"]',
+        'decay_df.loc[PROTOCAL["primary_horizon"], "cs_icir"]',
+    )
+    return source
+
+
 #: 需要替换或删除的模板 cell 索引 → 生成函数（None 表示删除）。
 REPLACEMENTS = {
     0: cell_title,
@@ -1943,8 +1996,10 @@ REPLACEMENTS = {
     11: cell_factor_build,
     12: cell_factor_summary,
     13: cell_section4,
+    15: _ic_note_cell,
     16: cell_section42,
     17: cell_regression,
+    19: _decay_note_cell,
     20: cell_section5_intro,
     23: cell_performance,
     24: cell_section52,
@@ -1990,6 +2045,9 @@ def _apply_smoke(protocol: dict) -> dict:
     p['horizons'] = [5]
     p['decay_max_horizon'] = 5
     p['decay_report_horizons'] = [1, 5]
+    # 主期限必须落在标签可构造的窗口内，否则 primary_label 会缺列。
+    p['primary_horizon'] = min(int(p['primary_horizon']), 5)
+    p['walk_forward']['embargo'] = p['primary_horizon']
     p['scan_n_anchors'] = 2
     p['anchor_n_anchors'] = 2
     p['walk_forward']['selection_n_anchors'] = 2
